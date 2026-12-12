@@ -36,11 +36,18 @@ Everything is a claim on [Intuition](https://intuition.systems), with one predic
   Code: `apps/web/src/quests/standings.ts`.
 - Schedule and reward claims count only when a wallet in `VITE_QUEST_ADMINS` made them.
   A quest without one is a proposal.
-- Pages: `/app/propose` (anyone), `/app/proposals` (vote on proposals),
-  `/app/quest/:id` (brief, entry form while live, votes), `/app/schedule` (admins).
+- Pages: the composer (`?new=quest` on any page, anyone), `/proposals` (vote on proposals),
+  `/quests/:id` (brief, entry form while live, votes), `/schedule` (admins).
 
 Test data: `cd packages/core && bun --env-file=../../apps/web/.env scripts/seed-testnet.ts` seeds testnet
 from ten OWS wallets (see the script header).
+
+Recommended setup for the test wallets: give each one **its own mnemonic** (`ows wallet create --name
+trust-testing-account4`), so that its name alone selects its key. If you derive them from one shared
+mnemonic instead, OWS signs at HD index 0 by default and every wallet signs as account 1 unless the
+index is passed (`--index 3` for account 4). In that case keep nothing of value and no identity you
+care about at index 0, and check the recovered signer before any transaction is sent (see "Test
+wallets" in `CLAUDE.md`).
 
 The labels live in `packages/core/src/quests/constants.ts`, the reads and writes in
 `apps/web/src/quests/ontology.ts`.
@@ -51,14 +58,13 @@ A small bun workspace:
 
 | Path | What |
 |---|---|
-| `apps/web` | The app: React Router 8 on Vite 8, React 19, wagmi / RainbowKit, Tailwind CSS 4, rendered on the server |
+| `apps/web` | The app: React Router 8 on Vite 8, React 19, Wave UI on Tailwind CSS 4, wagmi / RainbowKit, rendered on the server |
 | `packages/core` | The rules with no React (quests, delegation, Intuition), the deployments and the testnet scripts |
-| `packages/ui` | intuition.box components, the brand marks for now |
-| `packages/buildproof_ui` | The old UI kit, with the Tailwind theme plugin the app loads, until Wave UI replaces it |
+| `packages/ui` | intuition.box components on Wave UI, the brand marks, and `theme.css`, the brand on Wave UI's tokens |
 
-The intuition.box brand (colors, Google Sans Flex, logomark) is applied in
-`apps/web/src/globals.css` and `packages/ui/src/brand.tsx`. Logos and icons are in
-`apps/web/public`.
+The intuition.box brand (colors, Google Sans Flex, logomark) is in `packages/ui/src/theme.css`,
+on Wave UI's tokens, and `packages/ui/src/brand.tsx`. `apps/web/src/globals.css` keeps the app's
+own ib-* colors until step 7 of the foundation plan. Logos and icons are in `apps/web/public`.
 
 ## Run locally
 
@@ -68,7 +74,7 @@ app's tools (React Router, Vitest, TypeScript) run on Node, and the testnet scri
 
 ```sh
 bun install
-cp .env.example apps/web/.env     # then fill it in (NODE_ENV=development, DEPLOY_ENV=development for testnet)
+cp .env.example apps/web/.env     # then fill it in (NODE_ENV=development, VITE_DEPLOY_ENV=development for testnet)
 bun dev                           # http://localhost:8080
 ```
 

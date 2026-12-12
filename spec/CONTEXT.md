@@ -63,6 +63,44 @@ delegates; it deposits in the wallet's name, so positions and identity stay on t
 cannot withdraw them. Owners vote directly from the wallet (ADR 0012).
 _Avoid_: smart wallet, agent wallet, session account.
 
+**Delegation account**: the multisig a wallet owns beside its voting account, which the wallet and
+its browser keys sign for; it signs the wallet's delegations and relays, and casts its votes under
+a link from the voting account (ADRs 0032, 0098). The framework's `DelegationManager` is another
+contract.
+_Avoid_: delegation manager, DM.
+
+**Agent key**: the key of a member's own agent, held in the agent's wallet on the member's
+computer. It is the only key that can use the member's ceilings (ADR 0102).
+_Avoid_: agent wallet, bot.
+
+**Agent delegation account**: the smart account a wallet owns alone, beside its voting account and its
+delegation account, which stands between the wallet and its agent key: the wallet's ceilings name
+it, and it gives the agent key its agent links (ADR 0106). 
+_Avoid_: agent wallet, agent multisig.
+
+**Agent signer**: the agent key once the member added it to the signers of their delegation
+account (ADR 0105). It then signs delegations, relays and votes as a browser key does. It is not
+a browser key and is not counted as one.
+
+**Ceiling**: the most a member's agent could ever do for one kind of action, signed once by the
+wallet in a terminal: a delegation from the wallet to its agent delegation account, usable by the agent key
+only (ADR 0102).
+_Avoid_: root delegation, max permission.
+
+**Agent link**: the limits a member's agent works under now: a delegation from the agent delegation account
+to the agent key, under a ceiling and never wider, signed by the wallet in the profile
+(ADR 0102). The skill calls it the "working link".
+_Avoid_: session, sub-delegation.
+
+**Setup code**, **link code**: the two texts that go between a member's agent and their profile:
+the setup code holds the signed ceilings, the link code the signed agent links. Neither holds a
+key. The agent and the profile hand them over themselves (**hand-over**, ADR 0104); the member
+pastes them only when that fails (ADR 0103).
+
+**Hand-over**: how the codes travel without the member: the agent opens the profile with the
+setup code in the address and a **return address** on the member's own computer, and the profile
+sends the link code there once limits are signed (ADR 0104).
+
 **Self-delegation**: retired by ADR 0012. It was the delegation from a voting account to its own
 wallet through which the wallet voted (ADR 0003); owners now vote directly.
 
@@ -74,8 +112,8 @@ _Avoid_: proxy, mandate.
 graph, at its cost, and holds a position on each claim while it is live (ADR 0027).
 _Avoid_: relayer (a different, later idea), attester (fine in prose).
 
-**Browser key**: a P-256 key a browser keeps, registered as a second signer of the voting
-account; it signs delegations and revocations with no wallet popup (ADR 0028).
+**Browser key**: a P-256 key a browser keeps, registered as a signer of the wallet's delegation
+account; it signs delegations and revocations with no wallet popup (ADRs 0028, 0032).
 _Avoid_: session key, embedded wallet.
 
 **Relay**: a delegation a delegate signs with its wallet to pass on a voice it carries.

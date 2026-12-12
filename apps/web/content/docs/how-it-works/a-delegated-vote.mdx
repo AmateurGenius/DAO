@@ -33,7 +33,7 @@ The example: Max has delegated his voice to Saulo for every quest, with a cap of
 The chain Saulo redeems for Max, leaf first:
 
 ```text
-[ delegation: Max's manager -> Saulo's manager ,  manager link: Max's voting account -> Max's manager ]
+[ delegation: Max's delegation account -> Saulo's delegation account ,  manager link: Max's voting account -> Max's delegation account ]
 ```
 
 ## Before anything is sent
@@ -239,7 +239,7 @@ The outer transaction succeeds even if the inner call reverted. The app reads th
 </Step>
 <Step>
 
-### How the vote reads afterwards
+### How the vote reads afterward
 
 - The position is Max's. In the activity feed and in each profile's history the deposit appears as Max's vote, "cast by" Saulo.
 - Saulo's history lists it among the votes he cast for others.
@@ -322,4 +322,4 @@ Between the plan and the transaction something can still change: another delegat
 
 For the guide to voting as a delegate, see [Delegation](/docs/delegation).
 
-Sources: `spec/plan/delegation-account.md` ("Chains", "Vote", "Reading and attribution"); `spec/plan/delegation-account-scenarios.md`; ADRs 0013, 0020, 0023, 0026, 0033, 0046, 0052, 0059, 0061, 0069; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` ("Shared use across relays", stress tests); `apps/quest/app/lib/delegation/vote.ts`, `redemption.ts`, `user-operation.ts`, `delegate-vote.ts`, `carrier-vote.ts`, `own-vote.ts`, `delegation-window.ts`, `counter-stake.ts`, `manager-attribution.ts`; `apps/quest/app/components/docs/DelegationFlowDoc.tsx`.
+Sources: `spec/plan/delegation-account.md` ("Chains", "Vote", "Reading and attribution"); `spec/plan/delegation-account-scenarios.md`; ADRs 0013, 0020, 0023, 0026, 0033, 0046, 0052, 0059, 0061, 0069; `contracts/src/QuestVoteEnforcer.sol`; `contracts/SECURITY_REVIEW.md` ("Shared use across relays", stress tests); `packages/core/src/delegation/vote.ts`, `redemption.ts`, `user-operation.ts`, `delegate-vote.ts`, `carrier-vote.ts`, `own-vote.ts`, `delegation-window.ts`, `counter-stake.ts`, `manager-attribution.ts`; `apps/web/src/docs/delegation-flow-doc.tsx`.

@@ -71,6 +71,22 @@ bun run build
   13579 first, through `packages/core/scripts` and the OWS test wallets.
 - A UI change is checked 375 px wide and on desktop, in both themes, and with the keyboard alone.
 
+## Test wallets (OWS)
+
+The testnet wallets `trust-testing-account1` … `10` can share one mnemonic. OWS signs at HD index 0
+unless told otherwise, so **the wallet name alone does not choose the key**: without an index, every
+one of them signs as account 1.
+
+- Pass the index every time: account N is `--index N-1` on the CLI, or the `index` argument of the
+  SDK. Read it from the wallet's EVM derivation path as `packages/core/scripts/seed-testnet.ts` does,
+  do not guess it.
+- Never use `ows sign send-tx` for a wallet you have not checked. Sign without broadcasting
+  (`ows sign tx`), recover the signer from the signed transaction, compare it with the address you
+  mean, and only then send it.
+- A "nonce too low" naming another address than the one you meant is this mistake, not a node
+  problem: stop and fix the index.
+- Prefer the scripts in `packages/core/scripts`, which pass each wallet's own index.
+
 ## Structure
 
 ```
@@ -153,6 +169,9 @@ spec/                      glossary, plans, ADRs, research
 - **Motion.** Wave UI's durations and springs, behind `motion-safe:`, so nothing moves under
   `prefers-reduced-motion`.
 - **Mobile first.** Every screen works 375 px wide before it is laid out for larger screens.
+- **Layout by the column.** A page lays out by the width of its column, with container queries
+  (`@xl:`, `@3xl:` and the rest), never the screen's, since the sidebar takes part of the screen.
+  A layout inside a dialog, which renders outside the column, keeps the screen's breakpoints.
 - **Inline styles** only for values computed at runtime.
 
 ## Branches and pull requests
@@ -169,6 +188,8 @@ rule of saving `plan-<description>.md` in the current directory.
 
 - `spec/brainstorm/<topic>.md`: ideas being explored, open points not settled.
 - `spec/plan/<topic>.md`: decided, ready to build, being built or done.
+- `spec/research/<topic>.md`: background reading the decisions draw on, its sourced notes in
+  `spec/research/<topic>/`.
 - `spec/adr/NNNN-<decision>.md`: one decision per file (context, decision, alternatives,
   consequences). Number them in order.
 
