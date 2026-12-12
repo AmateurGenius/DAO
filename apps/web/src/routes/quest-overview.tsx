@@ -12,7 +12,7 @@ import { QuestPhaseNote } from "@/quests/quest-phase-note";
 import { QuestRecap } from "@/quests/quest-recap";
 import { questReward } from "@/quests/reward";
 import { SimpleQuestInfo } from "@/quests/simple-quest-info";
-import { SubmitEntry } from "@/quests/submit-entry";
+import { SubmitEntryLink } from "@/quests/submit-entry-link";
 import { useQuestTriples } from "@/quests/use-quest-triples";
 import { questSchedule, useQuestAtom } from "@/quests/use-quests";
 import { StakeDistribution } from "@/voting/stake-distribution";
@@ -29,7 +29,7 @@ type QuestContext = {
 };
 
 export default function Overview() {
-  // `id` is the quest atom term_id (bytes32 hex) — never Number() it
+  // `id` is the quest atom term_id (bytes32 hex), never Number() it
   const { id } = useParams();
   const { userAddress } = useOutletContext<QuestContext>();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -180,14 +180,7 @@ export default function Overview() {
         </section>
       )}
 
-      {status === "ongoing" && atom && (
-        <section className="rounded-lg border border-primary/25 bg-surface p-4 shadow sm:p-6">
-          <SubmitEntry
-            questId={id}
-            questName={atom.label || ipfs?.name || "this quest"}
-          />
-        </section>
-      )}
+      {status === "ongoing" && atom && <SubmitEntryLink questId={id} />}
 
       {/* Vote Preview (a proposal has no entries yet; an ended quest shows its results above) */}
       {status !== "proposed" && status !== "past" && (
@@ -242,7 +235,7 @@ export default function Overview() {
               )}
               <div className="mt-6 flex justify-center">
                 <Link
-                  to={`/app/quest/${id}/vote`}
+                  to={`/quests/${id}/vote`}
                   className={buttonVariants({ variant: "secondary" })}
                 >
                   See all entries

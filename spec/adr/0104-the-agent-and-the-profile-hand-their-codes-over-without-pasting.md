@@ -20,7 +20,7 @@ The same pattern as signing in to a command-line tool through the browser.
 
 - **Agent to profile.** When the terminal setup is done, the skill listens on the member's own
   computer (`http://127.0.0.1:<port>/<one-time id>`) and opens the profile at
-  `…/app/profile#agent-setup=<setup code>&return=<that address>`. The setup prompt names the
+  `…/profile#agent-setup=<setup code>&return=<that address>`. The setup prompt names the
   profile's address (`Quest: …`). The profile reads the fragment, removes it from the address
   bar, checks the setup as it checks a pasted one, and opens the agent card (the agent delegation
   account card, where the limits are signed, once the setup is known).

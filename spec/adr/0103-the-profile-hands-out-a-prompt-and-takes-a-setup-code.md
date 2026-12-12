@@ -5,7 +5,7 @@
 **Details:** `apps/web/src/profile/agent-account.tsx`, `agent-prompt.ts`, `use-agent-account.ts`,
 `control-dashboard.tsx`; `packages/core/src/delegation/agent-store.ts`; the skill's
 `operations/agent-setup-quest.md`
-**Follows:** 0080 (the profile's cards), 0101, 0102
+**Follows:** 0080 (the profile's cards), 0102, 0106
 **Amended by:** 0104 (the codes are handed over without pasting; pasting is the fallback)
 
 ## Context

@@ -7,11 +7,11 @@
 `apps/web/src/profile/control-dashboard.tsx`, `control-view.ts`; the skill's
 `operations/quest-delegation.md`
 **Follows:** 0032 (the delegation account is a multisig of threshold 1), 0081 (removing a key),
-0094 (what a removed key signed), 0101-0104 (the agent)
+0094 (what a removed key signed), 0102-0104, 0106 (the agent)
 
 ## Context
 
-With ADRs 0101-0102 a member's agent acts as their wallet (stake, create) inside limits. The user
+With ADRs 0102 and 0106 a member's agent acts as their wallet (stake, create) inside limits. The user
 also wants the agent to relay the voices the member carries, to give and revoke delegations, and
 to cast carried voices, while the member is away.
 
@@ -52,7 +52,9 @@ The user chose the full signer.
 - The publisher accepts a requester that is a signer of the delegator account, named by a cookie
   that is not a proof (existing weakness, not new): an agent publishing through it relies on the
   same check.
-- Not yet run on testnet 13579 with a real wallet (rule for flows that send transactions).
+- Adding the agent ran once on testnet 13579 with a real wallet (2026-12-11), and the publisher
+  accepted delegations the agent key signed. Removing it has not been run with a real wallet
+  (rule for flows that send transactions).
 
 ## Alternatives considered
 

@@ -11,7 +11,7 @@ description: How to give your agent new limits, stop it, or remove it, what each
   limits](/docs/agent/risks-and-known-limits#not-proven-yet).
 </Callout>
 
-All three are in your [profile](/app/profile), tab "Accounts". None needs a terminal.
+All three are in your [profile](/profile), tab "Accounts". None needs a terminal.
 
 | To                           | Card                       |
 | ---------------------------- | -------------------------- |
@@ -97,4 +97,4 @@ On the "Agent" card, "Manage": "Remove the agent", then "Yes, remove the agent".
 | "Your wallet is not a smart account (EIP-7702) … anymore, so your agent cannot act." | The ceilings only count while your wallet is upgraded                            | Run the setup again with your agent                 |
 | "Someone else than your wallet can sign for your agent delegation account."          | The account is not owned by your wallet alone, so its limits are not yours alone | Remove the agent, then set it up again              |
 
-Sources: `spec/plan/agent-account.md` ("Not done"); ADRs 0101, 0102, 0103, 0104; `apps/web/src/profile/agent-account.tsx`, `use-agent-account.ts`, `control-dashboard.tsx`; `packages/core/src/delegation/agent-account.ts`; the skill `intuition-box/dao-agent-skill` (`skills/intuition/operations/agent-setup-quest.md`, "Changing limits later").
+Sources: `spec/plan/agent-account.md` ("Not done"); ADRs 0102, 0103, 0104, 0106; `apps/web/src/profile/agent-account.tsx`, `use-agent-account.ts`, `control-dashboard.tsx`; `packages/core/src/delegation/agent-account.ts`; the skill `intuition-box/dao-agent-skill` (`skills/intuition/operations/agent-setup-quest.md`, "Changing limits later").

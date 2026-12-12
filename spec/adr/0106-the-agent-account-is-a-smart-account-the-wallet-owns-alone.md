@@ -1,4 +1,4 @@
-# 0101 — The agent delegation account is a smart account the wallet owns alone
+# 0106 — The agent delegation account is a smart account the wallet owns alone
 
 **Status:** Accepted (user, 2026-12-10)
 **Date:** 2026-12-10

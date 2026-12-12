@@ -179,7 +179,7 @@ It listens on `http://127.0.0.1:<port>/<one-time id>` and opens:
 
 ### The profile takes the fragment
 
-`readHandoff` reads it once, the address bar is cleared with `history.replaceState`, and the setup goes through `decodeSetupCode`. One card opens, once: the agent delegation account's when the browser already keeps a setup, since the limits are signed there; the agent's for a first setup. The return address is kept in session storage, for the tab only.
+`readHandoff` reads it once, the address bar is cleared with `history.replaceState`, and the setup goes through `decodeSetupCode`. One card opens, once: the agent delegation account's, since the limits are signed there. For a first setup the agent's card opens first and gives way to it as soon as the setup is kept. The return address is kept in session storage, for the tab only.
 
 </Step>
 <Step>
@@ -233,4 +233,4 @@ The skill signs four things with the agent key, each after the member's yes: a r
 | The agent signer                            | `packages/core/src/delegation/manager-recovery.ts`, `apps/web/src/delegation/use-manager-security.ts` |
 | A fork test of 13579 (needs `FORK_RPC_URL`) | `packages/core/src/delegation/agent-account.fork.test.ts`                                             |
 
-Sources: ADRs 0101, 0102, 0103, 0104, 0105; `spec/plan/agent-account.md`; the files above; the skill `intuition-box/dao-agent-skill` (`skills/intuition/reference/delegation.md`, "Quest variant", "Browser handoff"; `skills/intuition/operations/quest-delegation.md`).
+Sources: ADRs 0102, 0103, 0104, 0105, 0106; `spec/plan/agent-account.md`; the files above; the skill `intuition-box/dao-agent-skill` (`skills/intuition/reference/delegation.md`, "Quest variant", "Browser handoff"; `skills/intuition/operations/quest-delegation.md`).

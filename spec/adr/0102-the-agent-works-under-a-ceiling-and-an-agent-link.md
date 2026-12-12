@@ -5,7 +5,7 @@
 **Details:** `packages/core/src/delegation/agent-permissions.ts`, `agent-account.fork.test.ts`;
 the skill `intuition-box/dao-agent-skill`, `skills/intuition/reference/delegation.md` ("Quest
 variant")
-**Follows:** 0101
+**Follows:** 0106
 
 ## Context
 
@@ -39,7 +39,7 @@ to change the limits without a terminal.
 - **The wallet signs each limit directly to the agent key** (the skill's own flow): every change
   goes through the terminal.
 - **A browser key signs the agent links**: the limits could change without the wallet; that is
-  the custom account set aside in ADR 0101.
+  the custom account set aside in ADR 0106.
 
 ## Consequences
 

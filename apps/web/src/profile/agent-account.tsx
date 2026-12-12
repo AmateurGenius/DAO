@@ -140,7 +140,8 @@ function SetUp({
           installs the skill, creates your agent’s key and has you sign, in your
           terminal, the most your agent will ever be allowed. Your wallet
           becomes a smart account (EIP-7702) on {INTUITION.chain.name}. When it
-          is done, your agent opens this page again for you to set its limits.
+          is done, your agent opens this page again and your agent delegation
+          account opens for you to set its limits.
         </p>
         <CopyBlock
           id="agent-setup-prompt"
@@ -509,7 +510,7 @@ export function AgentSettings({
 }
 
 /**
- * The agent delegation account card's settings (ADR 0101): the account
+ * The agent delegation account card's settings (ADR 0106): the account
  * between the wallet and the agent, who owns it, the limits the wallet signs
  * from here with the code that hands them to the agent, and the ceilings the
  * wallet signed to it in a terminal.

@@ -173,47 +173,49 @@ const agentHook = (kind: "none" | "set-up" | "active"): AgentHook => {
   };
 };
 
-const render_ = ({
+const tree = ({
   ready = true,
   recovery = "healthy",
   loading = false,
   approved = true,
   agent = "none" as "none" | "set-up" | "active",
   agentSigns = false,
-} = {}) =>
-  render(
-    <MemoryRouter initialEntries={["/app/profile"]}>
-      <ControlDashboard
-        wallet={WALLET}
-        walletName="zet.box"
-        setup={
-          loading
-            ? ({ status: { kind: "loading" } } as unknown as Props["setup"])
-            : setupHook(ready, approved)
-        }
-        budget={{
-          balance: parseEther("35"),
-          casts: 70n,
-          totalPerQuest: parseEther("0.5"),
-          low: false,
-        }}
-        security={
-          loading
-            ? ({
-                data: undefined,
-                isLoading: true,
-              } as unknown as Props["security"])
-            : securityHook(recovery, agentSigns)
-        }
-        agent={agentHook(agent)}
-        given={{
-          delegations: 6,
-          voices: [{ hash: h("a") }, { hash: h("b") }, { hash: h("c") }],
-          relays: [{ parent: h("a") }, { parent: h("b") }],
-        }}
-      />
-    </MemoryRouter>,
-  );
+} = {}) => (
+  <MemoryRouter initialEntries={["/profile"]}>
+    <ControlDashboard
+      wallet={WALLET}
+      walletName="zet.box"
+      setup={
+        loading
+          ? ({ status: { kind: "loading" } } as unknown as Props["setup"])
+          : setupHook(ready, approved)
+      }
+      budget={{
+        balance: parseEther("35"),
+        casts: 70n,
+        totalPerQuest: parseEther("0.5"),
+        low: false,
+      }}
+      security={
+        loading
+          ? ({
+              data: undefined,
+              isLoading: true,
+            } as unknown as Props["security"])
+          : securityHook(recovery, agentSigns)
+      }
+      agent={agentHook(agent)}
+      given={{
+        delegations: 6,
+        voices: [{ hash: h("a") }, { hash: h("b") }, { hash: h("c") }],
+        relays: [{ parent: h("a") }, { parent: h("b") }],
+      }}
+    />
+  </MemoryRouter>
+);
+
+const render_ = (options: Parameters<typeof tree>[0] = {}) =>
+  render(tree(options));
 
 const card = (title: string) => screen.getByRole("region", { name: title });
 
@@ -321,6 +323,23 @@ describe("ControlDashboard: who controls what, one card per account (ADR 0080)",
     );
   });
 
+  it("opens the agent delegation account once a setup is accepted: the limits come next", () => {
+    const { rerender } = render_();
+    fireEvent.click(
+      within(card("Agent")).getByRole("button", { name: "Add an agent" }),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // the setup is accepted while the agent's card is open
+    rerender(tree({ agent: "set-up" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(
+      dialog.getByRole("heading", { name: "Agent delegation account" }),
+    ).toBeTruthy();
+    expect(
+      dialog.getByRole("button", { name: "Sign the limits" }),
+    ).toBeTruthy();
+  });
+
   it("asks for limits once set up: the wallet signs them under the ceiling", async () => {
     render_({ agent: "set-up" });
     // set up, and unable to act until limits are signed
@@ -381,7 +400,7 @@ describe("ControlDashboard: who controls what, one card per account (ADR 0080)",
     await waitFor(() => expect(stopAgent).toHaveBeenCalledOnce());
   });
 
-  it("shows the agent delegation account between the wallet and the agent (ADR 0101)", () => {
+  it("shows the agent delegation account between the wallet and the agent (ADR 0106)", () => {
     render_({ agent: "active" });
     const closed = within(card("Agent delegation account"));
     expect(closed.getByText(/Only your wallet owns it/)).toBeTruthy();
@@ -617,7 +636,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       name: "My delegates",
     });
     expect(delegates.getAttribute("href")).toBe(
-      "/app/profile?tab=delegates#my-delegates-title",
+      "/profile?tab=delegates#my-delegates-title",
     );
     fireEvent.click(delegates);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -626,7 +645,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       name: "Voices I carry",
     });
     expect(voices.getAttribute("href")).toBe(
-      "/app/profile?tab=voices#voices-title",
+      "/profile?tab=voices#voices-title",
     );
     fireEvent.click(voices);
     expect(screen.queryByRole("dialog")).toBeNull();

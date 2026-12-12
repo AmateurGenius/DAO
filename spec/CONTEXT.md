@@ -75,7 +75,7 @@ _Avoid_: agent wallet, bot.
 
 **Agent delegation account**: the smart account a wallet owns alone, beside its voting account and its
 delegation account, which stands between the wallet and its agent key: the wallet's ceilings name
-it, and it gives the agent key its agent links (ADR 0101). 
+it, and it gives the agent key its agent links (ADR 0106). 
 _Avoid_: agent wallet, agent multisig.
 
 **Agent signer**: the agent key once the member added it to the signers of their delegation

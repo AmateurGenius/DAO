@@ -35,7 +35,7 @@ export type ControlFacts = {
   takenOver: boolean;
   /** The delegation account's browser keys. */
   keys: number;
-  /** The member set up an agent (ADR 0101). */
+  /** The member set up an agent (ADR 0106). */
   agent: boolean;
   /** The agent key is a signer of the delegation account (ADR 0105). */
   agentSigns?: boolean;
