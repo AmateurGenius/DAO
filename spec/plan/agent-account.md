@@ -40,6 +40,13 @@ set up.
   setup, and "Stop" and "Remove", which are wallet transactions, are not yet proven with a real
   wallet. To report to the node operators.
 
+## Docs
+
+Written 2026-12-11: the member's pages in `apps/web/content/docs/agent/` (what it is, the setup,
+change, stop and remove, the agent signer, risks and known limits), the reference page
+`how-it-works/agent.mdx`, and the agent key on the security pages. They mark as not proven what
+the list below holds.
+
 ## Not done
 
 - The hand-over (ADR 0104) ran once with a real browser and agent (2026-12-11); not on each
@@ -52,4 +59,3 @@ set up.
   with the member's yes) is in its repository.
 - An upgraded wallet as signer of a new delegation account (ADR 0106, consequences).
 - Mainnet.
-- A docs page.
