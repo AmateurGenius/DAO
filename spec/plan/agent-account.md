@@ -42,11 +42,14 @@ set up.
 
 ## Not done
 
-- A run of the hand-over (ADR 0104) with a real browser and agent, on each browser.
+- The hand-over (ADR 0104) ran once with a real browser and agent (2026-12-11); not on each
+  browser.
 - "Change limits", "Stop the agent" and "Remove" with a real wallet (see above).
-- The agent as a signer of the delegation account (ADR 0105): the "Add my agent as a signer"
-  action is built and unit-tested; not run on testnet with a real wallet. The skill's side
-  (checking new carried voices, relaying with the member's yes) is in its repository.
+- The agent as a signer of the delegation account (ADR 0105): "Add my agent as a signer" ran once
+  on testnet with a real wallet (2026-12-11), and the publisher accepted two delegations the
+  agent key then signed. "Remove my agent as a signer" has not been run, nor a relay signed by
+  the agent. The skill's side (new carried voices, relays and the member's own delegates, each
+  with the member's yes) is in its repository.
 - An upgraded wallet as signer of a new delegation account (ADR 0101, consequences).
 - Mainnet.
 - A docs page.

@@ -112,6 +112,13 @@ export function ControlDashboard({
     // the limits are signed in the agent delegation account; the setup is taken in the agent's card
     setOpen(agent.read?.setup ? "agentAccount" : "agent");
   }
+  // a setup just accepted in the agent's card: the limits come next, in the agent delegation account
+  const hasAgentSetup = !!agent.read?.setup;
+  const [hadAgentSetup, setHadAgentSetup] = useState(hasAgentSetup);
+  if (hasAgentSetup !== hadAgentSetup) {
+    setHadAgentSetup(hasAgentSetup);
+    if (hasAgentSetup && open === "agent") setOpen("agentAccount");
+  }
   // the account under the pointer or the focus: the band explains it, its controllers light up
   const [pointed, setPointed] = useState<AccountId | null>(null);
   // leaving is delayed: the band holds a control (the MultiVault's "Manage") the pointer has to reach

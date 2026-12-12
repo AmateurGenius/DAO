@@ -52,7 +52,9 @@ The user chose the full signer.
 - The publisher accepts a requester that is a signer of the delegator account, named by a cookie
   that is not a proof (existing weakness, not new): an agent publishing through it relies on the
   same check.
-- Not yet run on testnet 13579 with a real wallet (rule for flows that send transactions).
+- Adding the agent ran once on testnet 13579 with a real wallet (2026-12-11), and the publisher
+  accepted delegations the agent key signed. Removing it has not been run with a real wallet
+  (rule for flows that send transactions).
 
 ## Alternatives considered
 
