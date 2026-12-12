@@ -510,7 +510,7 @@ export function AgentSettings({
 }
 
 /**
- * The agent delegation account card's settings (ADR 0101): the account
+ * The agent delegation account card's settings (ADR 0106): the account
  * between the wallet and the agent, who owns it, the limits the wallet signs
  * from here with the code that hands them to the agent, and the ceilings the
  * wallet signed to it in a terminal.

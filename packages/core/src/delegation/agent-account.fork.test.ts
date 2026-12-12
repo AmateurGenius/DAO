@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Fork test: the agent account end to end (spec/plan/agent-account.md, ADRs
- * 0101-0103) on an anvil fork of Intuition testnet 13579, against the real
+ * 0102, 0103, 0106) on an anvil fork of Intuition testnet 13579, against the real
  * MultiVault, DelegationManager, EntryPoint, HybridDeleGator,
  * EIP7702StatelessDeleGator and enforcers.
  *

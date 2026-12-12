@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 
+import { Triple } from "@intuition-box/ui/triple";
 import { Button } from "@waveso/ui/button";
 import {
   Pagination,
@@ -201,12 +202,10 @@ export const VotingPageView = ({
 
   return (
     <div className="min-w-0 flex-1">
-      <div
-        className={cn(
-          "relative mx-auto max-w-4xl min-w-0",
-          !embedded && "min-h-screen",
-        )}
-      >
+      {/* as tall as its claims: the submit bar below sticks to the screen's
+          bottom while the list runs past it, and sits under the last claim
+          when it doesn't */}
+      <div className="relative mx-auto max-w-4xl min-w-0">
         {/* Main content */}
         <div className="space-y-6 px-0 py-4 sm:p-4">
           {/* Currency Toggle et Reset */}
@@ -636,21 +635,16 @@ function SharedClaim({
   object: string;
   hint?: { noun: string; stakes: string };
 }) {
-  const chip =
-    "rounded-md border border-edge bg-secondary/50 px-2 py-0.5 text-contrast";
   return (
     <div className="rounded-lg border border-edge bg-surface px-4 py-3 text-sm text-muted">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <span>Each card is a claim:</span>
-        <span className={`${chip} border-dashed text-muted`}>{hint.noun}</span>
-        <span aria-hidden className="text-subtle">
-          —
-        </span>
-        <span className={chip}>{predicate}</span>
-        <span aria-hidden className="text-subtle">
-          —
-        </span>
-        <span className={chip}>{object}</span>
+        <Triple
+          subject={hint.noun}
+          predicate={predicate}
+          object={object}
+          subjectIsKind
+        />
       </p>
       <p className="mt-1.5 text-sm text-subtle">{hint.stakes}</p>
     </div>

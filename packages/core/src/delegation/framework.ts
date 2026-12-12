@@ -47,7 +47,7 @@ export const FRAMEWORK: {
   multiSigDeleGatorImpl: Address;
   simpleFactory: Address;
   entryPoint: Address;
-  /** The code a wallet upgraded with EIP-7702 points to (ADR 0101). */
+  /** The code a wallet upgraded with EIP-7702 points to (ADR 0106). */
   eip7702DeleGatorImpl: Address;
   enforcers: {
     /** A delegation's expiry (ADR 0012). */

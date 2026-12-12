@@ -26,7 +26,6 @@ vi.mock("@/members/members", () => ({
     isLoading: false,
     error: null,
   }),
-  useNominate: () => vi.fn<() => Promise<void>>(),
 }));
 vi.mock("@/intuition/multivault", () => ({
   useProtocolConfig: () => ({ data: undefined }),
@@ -70,14 +69,14 @@ vi.mock("@/members/use-people", () => ({
 const renderMembers = () => {
   const Stub = createRoutesStub([
     {
-      path: "/app/members",
+      path: "/members",
       Component: Members,
       loader: () => ({ userAddress: undefined }),
       // the stub runs the loader before the first render, as a page load would
       HydrateFallback: () => null,
     },
   ]);
-  return render(<Stub initialEntries={["/app/members"]} />);
+  return render(<Stub initialEntries={["/members"]} />);
 };
 
 describe("Members: each approved member is the onboarding’s delegate card (ADR 0084)", () => {
@@ -95,10 +94,9 @@ describe("Members: each approved member is the onboarding’s delegate card (ADR
     expect(within(cards[1]).getByText("two.box")).toBeTruthy();
   });
 
-  it("keeps the nomination form", async () => {
+  it("offers to nominate someone in the composer, over this page", async () => {
     renderMembers();
-    expect(
-      await screen.findByRole("heading", { name: "Nominate someone" }),
-    ).toBeTruthy();
+    const link = await screen.findByRole("link", { name: "Nominate someone" });
+    expect(link.getAttribute("href")).toBe("/members?new=member");
   });
 });

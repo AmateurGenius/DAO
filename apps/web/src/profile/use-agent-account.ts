@@ -97,7 +97,7 @@ export const isInForce = (
 
 /**
  * The agent cards' data and actions (spec/plan/agent-account.md,
- * ADRs 0101-0103): what the member pasted, what the chain says of it, and
+ * ADRs 0102, 0103, 0106): what the member pasted, what the chain says of it, and
  * the three things the wallet does from here: set limits, stop the agent,
  * remove it.
  */

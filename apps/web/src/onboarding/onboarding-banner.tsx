@@ -23,7 +23,7 @@ export function OnboardingBanner() {
   return (
     <aside
       aria-labelledby="onboarding-banner-title"
-      className="mx-auto mt-10 flex max-w-4xl flex-col gap-4 rounded-lg border border-primary/30 bg-primary/6 p-5 sm:flex-row sm:items-center"
+      className="mx-auto mt-10 flex max-w-4xl flex-col gap-4 rounded-lg border border-primary/30 bg-primary/6 p-5 @xl:flex-row @xl:items-center"
     >
       <div className="min-w-0 flex-1">
         <h2
@@ -41,7 +41,7 @@ export function OnboardingBanner() {
         </p>
       </div>
       <Link
-        to={started > 0 ? "/app/onboarding?step=delegates" : "/app/onboarding"}
+        to={started > 0 ? "/onboarding?step=delegates" : "/onboarding"}
         className="shrink-0 self-start rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-white motion-color hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden sm:self-center"
       >
         {started > 0 ? "Continue" : "Get started"}

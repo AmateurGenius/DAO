@@ -181,7 +181,7 @@ const tree = ({
   agent = "none" as "none" | "set-up" | "active",
   agentSigns = false,
 } = {}) => (
-  <MemoryRouter initialEntries={["/app/profile"]}>
+  <MemoryRouter initialEntries={["/profile"]}>
     <ControlDashboard
       wallet={WALLET}
       walletName="zet.box"
@@ -400,7 +400,7 @@ describe("ControlDashboard: who controls what, one card per account (ADR 0080)",
     await waitFor(() => expect(stopAgent).toHaveBeenCalledOnce());
   });
 
-  it("shows the agent delegation account between the wallet and the agent (ADR 0101)", () => {
+  it("shows the agent delegation account between the wallet and the agent (ADR 0106)", () => {
     render_({ agent: "active" });
     const closed = within(card("Agent delegation account"));
     expect(closed.getByText(/Only your wallet owns it/)).toBeTruthy();
@@ -636,7 +636,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       name: "My delegates",
     });
     expect(delegates.getAttribute("href")).toBe(
-      "/app/profile?tab=delegates#my-delegates-title",
+      "/profile?tab=delegates#my-delegates-title",
     );
     fireEvent.click(delegates);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -645,7 +645,7 @@ describe("ControlDashboard: every modal reads the same way (ADR 0087)", () => {
       name: "Voices I carry",
     });
     expect(voices.getAttribute("href")).toBe(
-      "/app/profile?tab=voices#voices-title",
+      "/profile?tab=voices#voices-title",
     );
     fireEvent.click(voices);
     expect(screen.queryByRole("dialog")).toBeNull();

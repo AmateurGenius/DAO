@@ -8,6 +8,7 @@ import {
   DetailList,
   ModalSection,
 } from "@intuition-box/ui/modal-layout";
+import { NoValue } from "@intuition-box/ui/no-value";
 import { Button, buttonVariants } from "@waveso/ui/button";
 import { ArrowRight } from "lucide-react";
 import { formatEther, isAddressEqual, type Address, type Hex } from "viem";
@@ -185,7 +186,7 @@ export function ControlDashboard({
         ? "live"
         : "not-set-up";
 
-  // the agent (ADR 0101): set up once a setup code is kept, live while an agent link is in force
+  // the agent (ADR 0106): set up once a setup code is kept, live while an agent link is in force
   const agentRead = agent.read;
   const agentSetup = agentRead?.setup ?? null;
   const agentLinks = agentRead
@@ -209,7 +210,7 @@ export function ControlDashboard({
             86_400n,
         )
       : null;
-  // the agent delegation account (ADR 0101): live once created and owned by the wallet alone
+  // the agent delegation account (ADR 0106): live once created and owned by the wallet alone
   const agentAccountBroken =
     !!agentRead &&
     !!agentSetup &&
@@ -249,8 +250,14 @@ export function ControlDashboard({
   const agentAccountShown = agentSetup && Boolean(agentRead);
 
   return (
-    <div aria-label="Your accounts" role="group" className="space-y-0">
-      <div className="grid gap-4 md:grid-cols-3">
+    // the cards go side by side when this column is wide enough, not the
+    // screen, since the sidebar takes part of the screen (the band follows too)
+    <div
+      aria-label="Your accounts"
+      role="group"
+      className="@container/accounts"
+    >
+      <div className="grid gap-4 @3xl/accounts:grid-cols-3">
         <AccountCard
           title={walletName}
           emphasis={emphasis("wallet")}
@@ -304,7 +311,7 @@ export function ControlDashboard({
                   label={keyCount === 1 ? "key" : "keys"}
                 />
                 <Figure
-                  value={state ? fmtTrust(state.keyFloat) : "–"}
+                  value={state ? fmtTrust(state.keyFloat) : <NoValue />}
                   label="this key’s gas"
                 />
               </>
@@ -325,7 +332,7 @@ export function ControlDashboard({
                     )}
                   </Detail>
                   <Detail label="Its gas" mono>
-                    {state ? fmtTrust(state.keyFloat) : "–"}
+                    {state ? fmtTrust(state.keyFloat) : <NoValue />}
                   </Detail>
                   <Detail label="Keys" mono>
                     {keyCount}
@@ -371,11 +378,17 @@ export function ControlDashboard({
             agentSetup && (
               <>
                 <Figure
-                  value={agentRead?.key ? fmtTrust(agentRead.key.balance) : "–"}
+                  value={
+                    agentRead?.key ? (
+                      fmtTrust(agentRead.key.balance)
+                    ) : (
+                      <NoValue />
+                    )
+                  }
                   label="for its gas"
                 />
                 <Figure
-                  value={agentRead?.key?.transactions ?? "–"}
+                  value={agentRead?.key?.transactions ?? <NoValue />}
                   label={
                     agentRead?.key?.transactions === 1
                       ? "transaction"
@@ -405,7 +418,7 @@ export function ControlDashboard({
         </AccountCard>
       </div>
 
-      <div className="hidden grid-cols-3 md:grid" aria-hidden>
+      <div className="hidden grid-cols-3 @3xl/accounts:grid" aria-hidden>
         <Wire lit={lit("wallet")} />
         <Wire lit={lit("browser")} />
         <Wire lit={lit("agent")} dashed={!agentSetup} />
@@ -430,13 +443,13 @@ export function ControlDashboard({
         setAllowed={setup.setDepositApproval}
       />
       <div className="flex flex-col">
-        <div className="hidden grid-cols-3 md:grid" aria-hidden>
+        <div className="hidden grid-cols-3 @3xl/accounts:grid" aria-hidden>
           <Wire lit={lit("voting")} />
           <Wire lit={lit("manager")} />
           {agentAccountShown && <Wire lit={lit("agentAccount")} />}
         </div>
 
-        <div className="relative grid flex-1 items-stretch gap-4 md:grid-cols-3">
+        <div className="relative grid flex-1 items-stretch gap-4 @3xl/accounts:grid-cols-3">
           <AccountCard
             id={VOTING_ACCOUNT_ID}
             title="Voting account"
@@ -471,7 +484,11 @@ export function ControlDashboard({
                   />
                   <Figure
                     value={
-                      budget?.casts != null ? budget.casts.toString() : "–"
+                      budget?.casts != null ? (
+                        budget.casts.toString()
+                      ) : (
+                        <NoValue />
+                      )
                     }
                     label={
                       budget?.casts != null
@@ -555,11 +572,11 @@ export function ControlDashboard({
           {/* over the gap between the two cards, only while one of them is pointed */}
           <span
             aria-hidden
-            className={`bg-background pointer-events-none absolute top-1/2 left-[calc(100%/3-0.167rem)] z-10 hidden -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap transition-opacity md:inline ${view.link ? "border-primary/40 text-primary" : "border-line text-muted"} ${pointed === "voting" || pointed === "manager" ? "opacity-100" : "opacity-0"}`}
+            className={`pointer-events-none absolute top-1/2 left-[calc(100%/3-0.167rem)] z-10 hidden -translate-x-1/2 -translate-y-1/2 rounded-full border bg-surface px-2 py-0.5 text-xs whitespace-nowrap transition-opacity @3xl/accounts:inline ${view.link ? "border-primary/40 text-primary" : "border-line text-muted"} ${pointed === "voting" || pointed === "manager" ? "opacity-100" : "opacity-0"}`}
           >
             delegate ▶
           </span>
-          <span className="text-center text-xs text-muted md:sr-only">
+          <span className="text-center text-xs text-muted @3xl/accounts:sr-only">
             The voting account delegates to the delegation account through your
             manager link.
           </span>
@@ -722,7 +739,7 @@ export function ControlDashboard({
                     tone={agentLinks.length === 0 ? "warn" : undefined}
                   />
                   <Figure
-                    value={agentDaysLeft ?? "–"}
+                    value={agentDaysLeft ?? <NoValue />}
                     label={agentDaysLeft === 1 ? "day left" : "days left"}
                   />
                 </>

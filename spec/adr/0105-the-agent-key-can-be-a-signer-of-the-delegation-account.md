@@ -7,11 +7,11 @@
 `apps/web/src/profile/control-dashboard.tsx`, `control-view.ts`; the skill's
 `operations/quest-delegation.md`
 **Follows:** 0032 (the delegation account is a multisig of threshold 1), 0081 (removing a key),
-0094 (what a removed key signed), 0101-0104 (the agent)
+0094 (what a removed key signed), 0102-0104, 0106 (the agent)
 
 ## Context
 
-With ADRs 0101-0102 a member's agent acts as their wallet (stake, create) inside limits. The user
+With ADRs 0102 and 0106 a member's agent acts as their wallet (stake, create) inside limits. The user
 also wants the agent to relay the voices the member carries, to give and revoke delegations, and
 to cast carried voices, while the member is away.
 

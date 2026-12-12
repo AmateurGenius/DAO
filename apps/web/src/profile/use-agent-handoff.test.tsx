@@ -24,7 +24,7 @@ const agent = (kept: { setupCode?: string; linkCode?: string } = {}) =>
   }) as unknown as AgentAccountHook;
 
 const arrive = (hash: string) =>
-  window.history.replaceState(null, "", `/app/profile?tab=accounts${hash}`);
+  window.history.replaceState(null, "", `/profile?tab=accounts${hash}`);
 
 beforeEach(() => {
   addSetup.mockClear();

@@ -7,6 +7,7 @@ import {
   type CountTriplesToObjectVars,
 } from "@intuition-box/core/intuition/queries";
 import { BEST_OF, META } from "@intuition-box/core/quests/constants";
+import { NoValue } from "@intuition-box/ui/no-value";
 import { Badge, type BadgeProps } from "@waveso/ui/badge";
 import { buttonVariants } from "@waveso/ui/button";
 import { Skeleton } from "@waveso/ui/skeleton";
@@ -118,8 +119,8 @@ function DetailsSkeleton() {
       <Skeleton className="h-10 w-2/3" />
       <Skeleton className="h-5 w-1/2" />
       <Skeleton className="h-36 w-full rounded-lg" />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Skeleton className="h-56 w-full rounded-lg lg:col-span-2" />
+      <div className="grid gap-6 @4xl:grid-cols-3">
+        <Skeleton className="h-56 w-full rounded-lg @4xl:col-span-2" />
         <Skeleton className="h-56 w-full rounded-lg" />
       </div>
     </div>
@@ -159,7 +160,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
     return (
       <div className={`${card} text-muted`}>
         No quest exists at this address.{" "}
-        <Link to="/app" className="text-primary hover:text-primary/80">
+        <Link to="/" className="text-primary hover:text-primary/80">
           Browse quests
         </Link>
       </div>
@@ -223,7 +224,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
               {chip.label}
             </Badge>
           </div>
-          <div className="mt-3 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="mt-3 flex flex-col gap-4 @2xl:flex-row @2xl:items-end @2xl:justify-between">
             <h1 className="text-3xl font-semibold tracking-tight md:text-5xl">
               {name}
             </h1>
@@ -325,10 +326,10 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 @4xl:grid-cols-3">
         {/* ------------------------------------------------ prize pool */}
         <section
-          className={`${card} lg:col-span-2`}
+          className={`${card} @4xl:col-span-2`}
           aria-labelledby="reward-title"
         >
           <h2 id="reward-title" className={eyebrow}>
@@ -363,7 +364,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
               <dt className={eyebrow}>Entries</dt>
               <dd className="mt-1 flex items-baseline justify-between">
                 <span className="font-mono text-3xl font-semibold tabular-nums">
-                  {submissionCount ?? "—"}
+                  {submissionCount ?? <NoValue label="Unknown" />}
                 </span>
                 <Link
                   to="../vote"
@@ -395,7 +396,11 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
             <div>
               <dt className={eyebrow}>Listed on-chain</dt>
               <dd className="mt-1 font-mono text-sm text-contrast tabular-nums">
-                {atom.created_at ? formatDate(new Date(atom.created_at)) : "—"}
+                {atom.created_at ? (
+                  formatDate(new Date(atom.created_at))
+                ) : (
+                  <NoValue label="Unknown" />
+                )}
               </dd>
             </div>
             <div>
@@ -412,7 +417,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
 };
 
 const shortHex = (v?: string | null) =>
-  v ? `${v.slice(0, 6)}…${v.slice(-4)}` : "—";
+  v ? `${v.slice(0, 6)}…${v.slice(-4)}` : <NoValue label="Unknown" />;
 
 function CopyId({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);

@@ -1,7 +1,7 @@
 # Agent delegation account: a member's agent, with limits set in the profile
 
 **Status:** decided (user, 2026-12-10), built, and run once on testnet 13579 with a real wallet
-and a real agent (2026-12-10, with pasted codes). ADRs 0101-0105. Brainstorm:
+and a real agent (2026-12-10, with pasted codes). ADRs 0102-0106. Brainstorm:
 `spec/brainstorm/agent-account.html` (option A3a).
 
 ## Flow
@@ -50,6 +50,6 @@ set up.
   agent key then signed. "Remove my agent as a signer" has not been run, nor a relay signed by
   the agent. The skill's side (new carried voices, relays and the member's own delegates, each
   with the member's yes) is in its repository.
-- An upgraded wallet as signer of a new delegation account (ADR 0101, consequences).
+- An upgraded wallet as signer of a new delegation account (ADR 0106, consequences).
 - Mainnet.
 - A docs page.

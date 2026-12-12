@@ -34,7 +34,7 @@ import {
 import type { WalletCall } from "./voting-account";
 
 /**
- * The agent account (ADR 0101): a `HybridDeleGator` owned by the member's
+ * The agent account (ADR 0106): a `HybridDeleGator` owned by the member's
  * wallet, with no passkey. It holds nothing. The wallet's ceilings name it as
  * delegate, and it gives the agent key its agent links, so the wallet changes
  * the agent's limits with a signature MetaMask accepts: the delegator of an
