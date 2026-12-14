@@ -160,7 +160,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
     return (
       <div className={`${card} text-muted`}>
         No quest exists at this address.{" "}
-        <Link to="/" className="text-primary hover:text-primary/80">
+        <Link to="/quests" className="text-primary hover:text-primary/80">
           Browse quests
         </Link>
       </div>

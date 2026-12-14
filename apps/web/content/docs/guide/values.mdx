@@ -1,0 +1,104 @@
+---
+title: Values
+description: How to propose a value for intuition.box, how to stake FOR or AGAINST the values proposed, and what those stakes mean.
+---
+
+The **Values** page lists what intuition.box stands for, as proposed by the people in it. Anyone with a wallet proposes a value, anyone stakes FOR or AGAINST it, and the most backed come first.
+
+<Facts>
+  <Fact value="80" label="characters at most for a value's name" />
+  <Fact value="600" label="characters at most for its description" />
+  <Fact value="2" label="transactions to propose a new value" />
+</Facts>
+
+## What the page shows
+
+- A button, "Propose a value".
+- The proposed values, ranked by stake, each with sliders to stake FOR or AGAINST.
+- "No value proposed yet" while the list is empty.
+
+A value is a claim on Intuition: the value, "is value of", "intuition.box". It has the same shape as a membership claim.
+
+## Propose a value
+
+<Steps>
+<Step>
+
+### Open the form
+
+Press "Propose a value" on the **Values** page. "New proposal", at the top of the menu, does the same once you pick the type "Value". So does adding `?new=value` to the address of any page of the app.
+
+</Step>
+<Step>
+
+### Fill in "Value"
+
+A few words, at most 80 characters. The form's example is "Open by default".
+
+</Step>
+<Step>
+
+### Fill in "What it means"
+
+What it means for intuition.box, and what it changes in how the DAO works. At most 600 characters.
+
+</Step>
+<Step>
+
+### Enter an amount in "Your FOR stake"
+
+The form proposes 0.01 and refuses an amount under the protocol's minimum deposit.
+
+</Step>
+<Step>
+
+### Read what you pay
+
+The form gives the total and its parts, under the stake.
+
+</Step>
+<Step>
+
+### Press "Propose and stake" and confirm in your wallet
+
+The form then says "Proposed", with the name and your stake, and the **Values** page updates.
+
+</Step>
+</Steps>
+
+## What it costs
+
+A new value takes two transactions:
+
+| Transaction | What it pays                                                |
+| ----------- | ----------------------------------------------------------- |
+| First       | The protocol's cost to create the value on Intuition.       |
+| Second      | The protocol's fee to create the claim, and your FOR stake. |
+
+The protocol sets both costs and can change them, so the form reads them live and shows the exact amounts before you confirm. Your stake is deposited on the FOR side of the claim, and you can withdraw it later.
+
+If someone already proposed the same value with the same words, nothing new is created: your stake is added to the existing claim.
+
+## Stake on a value
+
+The list uses the same sliders as a quest's Vote tab: the positive side is FOR, the negative side is AGAINST. See [Voting on entries](/docs/guide/voting).
+
+| Stake   | What it says                              |
+| ------- | ----------------------------------------- |
+| FOR     | intuition.box should hold this value.     |
+| AGAINST | intuition.box should not hold this value. |
+
+## What a stake does not mean
+
+<Callout type="warn">
+  Values rank by the TRUST staked on them. This is weight by TRUST, not one
+  member, one voice: an account that stakes more weighs more, and it does not
+  have to be a member. The quest vote counts each member once; the values list
+  does not.
+</Callout>
+
+- **No delegated stake.** A delegate cannot stake on a value for you. Delegation covers quest votes only. See [Delegation](/docs/delegation).
+- **A ranking, not an adoption.** The page ranks the values by stake. Nothing in the app declares a value adopted at a given level of support.
+- **Not run on a network yet.** Proposing a value is covered by the app's automated tests. It has not been run on the Intuition testnet yet.
+
+Sources: `spec/plan/dao-app.md` (D6, D7, D8), `apps/web/src/routes/values.tsx`, `apps/web/src/dao/propose-claim-form.tsx`, `apps/web/src/dao/dao-claims.ts`, `apps/web/src/components/composer.tsx`, `packages/core/src/dao/claims.ts`.

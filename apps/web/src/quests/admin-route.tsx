@@ -18,7 +18,7 @@ export function AdminRoute({ children }: AdminRouteProps) {
   }
 
   if (!isAdmin) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/quests" replace />;
   }
 
   return <>{children}</>;

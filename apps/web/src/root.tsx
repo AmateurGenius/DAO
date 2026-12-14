@@ -28,10 +28,11 @@ import "./globals.css";
 
 // GraphQL: Intuition V2 indexer, see packages/core/src/intuition (endpoint chosen by deploy env).
 
-const SITE_URL = "https://quest.dao.intuition.box";
-const TITLE = "Intuition.box Quest";
+// where the app is served: link previews and the canonical address point here
+const SITE_URL = "https://dao.intuition.box";
+const TITLE = "intuition.box DAO";
 const DESCRIPTION =
-  "One quest every week. Members take it on, and the community picks the winners and splits the reward, on the Intuition graph.";
+  "Members decide what intuition.box stands for, who its members are and where its budget goes, with claims and stakes on the Intuition graph.";
 const OG_IMAGE = `${SITE_URL}/og.png`;
 
 export const meta: Route.MetaFunction = ({ loaderData }) => {

@@ -1,15 +1,21 @@
 ---
 title: Deployment
-description: How Quest is built into a Docker image and deployed, which variables are set at build time and at run time, and the Coolify settings.
+description: How the DAO's app is built into a Docker image and deployed, which variables are set at build time and at run time, and the Coolify settings.
 ---
 
-Quest is deployed as one Docker container, built from the `Dockerfile` at the repository root. The live app is at `https://quest.dao.intuition.box`, deployed with Coolify.
+The DAO's app is deployed as one Docker container, built from the `Dockerfile` at the repository root, with Coolify. Its address is `https://dao.intuition.box`.
+
+<Callout type="warn">
+  The move to `https://dao.intuition.box` is not done yet: today the app still
+  answers at `https://quest.dao.intuition.box`. Once DNS has moved, the old
+  address redirects to the new one.
+</Callout>
 
 <Facts>
   <Fact value="8080" label="port the container listens on" />
   <Fact value="26.7.0" label="Node, which builds and serves the app" />
   <Fact value="1.3.13" label="bun, which installs the packages" />
-  <Fact value="30 s" label="between two health checks on /app" />
+  <Fact value="30 s" label="between two health checks on /" />
 </Facts>
 
 ## Build and run the image locally
@@ -114,19 +120,34 @@ The build stage also sets `NODE_ENV=production`. The full list is in [Environmen
 
 ## Coolify settings
 
-| Setting             | Value                             |
-| ------------------- | --------------------------------- |
-| Build pack          | Dockerfile                        |
-| Base directory      | `/`                               |
-| Dockerfile location | `/Dockerfile`                     |
-| Port                | 8080                              |
-| Domain              | `https://quest.dao.intuition.box` |
+| Setting             | Value                       |
+| ------------------- | --------------------------- |
+| Build pack          | Dockerfile                  |
+| Base directory      | `/`                         |
+| Dockerfile location | `/Dockerfile`               |
+| Port                | 8080                        |
+| Domain              | `https://dao.intuition.box` |
 
-| Variable                | What to do                       | Why                                                                                              |
-| ----------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Every `VITE_` variable  | Mark it as a **Build Variable**. | So Coolify passes it to the build.                                                               |
-| `VITE_QUEST_ADMINS`     | Set it.                          | Without it, every quest stays a proposal.                                                        |
-| `INTUITION_PIN_API_KEY` | Set it as a run-time variable.   | Without it nothing can be published: proposals, entries and schedules all pin their atoms first. |
+| Variable                  | What to do                       | Why                                                                                                                    |
+| ------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Every `VITE_` variable    | Mark it as a **Build Variable**. | So Coolify passes it to the build.                                                                                     |
+| `VITE_QUEST_ADMINS`       | Set it.                          | Without it, every quest stays a proposal.                                                                              |
+| `INTUITION_PIN_API_KEY`   | Set it as a run-time variable.   | Without it nothing can be published: proposals, entries, schedules, values and budget lines all pin their atoms first. |
+| `ALCHEMY_MAINNET_RPC_URL` | Set it as a run-time variable.   | The home, budget and treasury pages read Ethereum mainnet. See below.                                                  |
+
+## Reading Ethereum for the treasury
+
+The DAO's funds are in two Safe accounts on Ethereum mainnet, so the server reads Ethereum for three pages: the home page (the treasury's total), the budget (what moved each month) and the treasury. This is separate from the Intuition network that `VITE_DEPLOY_ENV` picks.
+
+| What is read                                    | From                                               | Kept in the server's memory |
+| ----------------------------------------------- | -------------------------------------------------- | --------------------------- |
+| Balances, signers, thresholds and the ETH price | An Ethereum RPC: `ALCHEMY_MAINNET_RPC_URL`         | 5 minutes                   |
+| Each Safe's transfers                           | The Safe Transaction Service, called without a key | 30 minutes                  |
+
+- **Set `ALCHEMY_MAINNET_RPC_URL` in production.** Without it the server uses viem's default public RPC, which is rate limited.
+- **When a read fails,** the pages still show. The last good answer is served when there is one. Otherwise the home page and the budget leave the figure out with a sentence, and the treasury page lists what could not be read.
+- **The Safe Transaction Service has a quota without a key,** which is why each Safe's transfers are kept 30 minutes.
+- **The cache is in memory,** so it is empty after a restart and is not shared between instances.
 
 ## Deploying the Quest publisher
 
@@ -188,6 +209,8 @@ A build with `VITE_DEPLOY_ENV=production` runs on mainnet:
 - Quests
 - Entries
 - Direct votes
+- Values and budget lines
+- The treasury, which is read from Ethereum on every network
 
 </Side>
 <Side title='Reports "not deployed"' tone="warn">
@@ -197,4 +220,4 @@ A build with `VITE_DEPLOY_ENV=production` runs on mainnet:
 </Side>
 </Compare>
 
-Sources: `Dockerfile`, `.dockerignore`, `README.md`, `.env.example`, `apps/web/package.json`, `apps/web/src/lib/env.server.ts`, `apps/web/src/delegation/publisher.server.ts`, `packages/core/src/delegation/deployments.ts`, `spec/adr/0027`, `spec/adr/0092`, `spec/plan/quest-rework.md`.
+Sources: `Dockerfile`, `.dockerignore`, `README.md`, `.env.example`, `apps/web/package.json`, `apps/web/src/lib/env.server.ts`, `apps/web/src/delegation/publisher.server.ts`, `apps/web/src/intuition/viem.server.ts`, `apps/web/src/treasury/treasury.server.ts`, `packages/core/src/treasury/safes.ts`, `packages/core/src/delegation/deployments.ts`, `spec/plan/dao-app.md` (D4, D11, D12), `spec/adr/0027`, `spec/adr/0092`, `spec/plan/quest-rework.md`.

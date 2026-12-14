@@ -42,12 +42,12 @@ export async function loader({ params }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = ({ loaderData }) =>
   loaderData
     ? [
-        { title: `${loaderData.title} · Quest docs` },
+        { title: `${loaderData.title} · intuition.box DAO docs` },
         ...(loaderData.description
           ? [{ name: "description", content: loaderData.description }]
           : []),
       ]
-    : [{ title: "Quest docs" }];
+    : [{ title: "intuition.box DAO docs" }];
 
 /** One page: its compiled MDX is loaded by path, on the server and in the browser alike. */
 function Content({
@@ -84,10 +84,10 @@ export default function DocsRoute({ loaderData }: Route.ComponentProps) {
         <DocsLayout
           tree={pageTree}
           nav={{
-            title: <span className="font-semibold">Quest docs</span>,
+            title: <span className="font-semibold">DAO docs</span>,
             url: "/docs",
           }}
-          links={[{ text: "Back to Quest", url: "/" }]}
+          links={[{ text: "Back to the app", url: "/" }]}
           githubUrl="https://github.com/intuition-box/Quest"
           themeSwitch={{ enabled: false }}
         >

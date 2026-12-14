@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# Intuition.box Quest: installed with bun, built and served with Node
+# The intuition.box DAO's app: installed with bun, built and served with Node
 # (react-router-serve), the runtime React Router supports and the one `bun run`
 # uses locally and in CI.
 #
-#   docker build -t quest .
-#   docker run -p 8080:8080 --env-file .env quest
+#   docker build -t dao .
+#   docker run -p 8080:8080 --env-file .env dao
 #
 # The repository root is a small bun workspace: the app (apps/web) plus the
 # packages it imports as source (packages/*). bun.lock pins every version and

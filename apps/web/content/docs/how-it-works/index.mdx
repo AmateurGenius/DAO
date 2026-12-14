@@ -1,6 +1,6 @@
 ---
 title: Architecture
-description: The accounts, keys, contracts and services behind a Quest vote, and what each one does.
+description: The accounts, keys, contracts and services behind a quest vote, and what each one does.
 ---
 
 <DelegationFlow />
@@ -100,12 +100,12 @@ For each chain it:
 4. runs every caveat of every link;
 5. has the root account (the voting account) execute the call.
 
-A delegator revokes by calling `disableDelegation`: the delegation is refused from then on. Quest uses the framework at its canonical addresses and does not modify it. See [Deployments](/docs/how-it-works/deployments).
+A delegator revokes by calling `disableDelegation`: the delegation is refused from then on. The app uses the framework at its canonical addresses and does not modify it. See [Deployments](/docs/how-it-works/deployments).
 
 </Accordion>
 <Accordion title="MultiVault: where the graph and the stakes live">
 
-Quests, entries, dates and members are atoms and triples in it. A vote is a deposit into a triple's vault (FOR) or its counter-triple's vault (AGAINST). Quest relies on three of its rules:
+Quests, entries, dates and members are atoms and triples in it. A vote is a deposit into a triple's vault (FOR) or its counter-triple's vault (AGAINST). The app relies on three of its rules:
 
 - a deposit for someone else needs that person's approval of the sender;
 - an account approved for deposits only cannot redeem;

@@ -24,7 +24,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@waveso/ui/tooltip";
 import {
   BookOpen,
   Calendar,
+  ChartPie,
   CircleUserRound,
+  Gem,
+  House,
+  Landmark,
   LayoutGrid,
   Link2,
   Megaphone,
@@ -67,14 +71,13 @@ const YOURS: NavItem[] = [
 
 /** The DAO's pages. */
 const DAO: NavItem[] = [
-  {
-    to: "/",
-    label: "Quests",
-    icon: LayoutGrid,
-    current: (path) => path === "/" || path.startsWith("/quests/"),
-  },
+  { to: "/", label: "Home", icon: House, current: (path) => path === "/" },
+  { to: "/quests", label: "Quests", icon: LayoutGrid },
   { to: "/proposals", label: "Proposals", icon: Megaphone },
+  { to: "/values", label: "Values", icon: Gem },
   { to: "/members", label: "Members", icon: Users },
+  { to: "/budget", label: "Budget", icon: ChartPie },
+  { to: "/treasury", label: "Treasury", icon: Landmark },
   { to: "/delegations", label: "Delegations", icon: Link2 },
   { to: "/activity", label: "Activity", icon: Zap },
   {
@@ -158,7 +161,7 @@ function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              render={<Link to="/" aria-label="Intuition.box Quest, home" />}
+              render={<Link to="/" aria-label="intuition.box DAO, home" />}
               onClick={() => setOpenMobile(false)}
               className="gap-2.5"
             >

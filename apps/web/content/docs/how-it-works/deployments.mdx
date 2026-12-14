@@ -1,6 +1,6 @@
 ---
 title: Deployments
-description: The networks Quest runs on, the contract addresses on each, and which network the app votes on.
+description: The networks the app runs on, the contract addresses on each, and which network the app votes on.
 ---
 
 <Facts>
@@ -92,7 +92,7 @@ The predicate atoms used for publication, which are not part of the contract:
 </Tab>
 <Tab value="Intuition mainnet (1155)">
 
-Nothing of Quest's own is deployed on mainnet: there is no manifest for chain 1155. The framework contracts below are present there, and so is the MultiVault.
+Nothing of the app's own is deployed on mainnet: there is no manifest for chain 1155. The framework contracts below are present there, and so is the MultiVault.
 
 Before a mainnet deployment:
 
@@ -120,7 +120,7 @@ Two earlier versions of the contract were deployed on testnet and replaced. A de
 
 The MetaMask Delegation Framework v1.3.0 is deployed at the same addresses on every chain. Each address used was checked to hold code on both Intuition networks.
 
-| Contract                                 | Role in Quest                                                                                                   | Address                                      |
+| Contract                                 | Role in the app                                                                                                 | Address                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | DelegationManager                        | Redeems chains, records revocations                                                                             | `0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3` |
 | SimpleFactory                            | Deploys voting accounts, delegation accounts and agent delegation accounts at addresses derived from the wallet | `0x69Aa2f9fe1572F1B640E1bbc512f5c3a734fc77c` |

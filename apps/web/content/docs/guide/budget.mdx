@@ -1,0 +1,168 @@
+---
+title: Budget
+description: How the DAO's monthly funding is split today, what moved each month, and how to propose a budget line and stake on the lines members ask for.
+---
+
+The **Budget** page has three parts: the split in force, the money that moved, and the split members ask for.
+
+<Facts>
+  <Fact value="$10,000" label="a month from the Intuition Foundation" />
+  <Fact value="$6,000" label="core contributors" />
+  <Fact value="$4,000" label="grants, bounties and missions" />
+  <Fact
+    value="About $1,000"
+    label="already decided by members, through quests"
+  />
+</Facts>
+
+## The split today
+
+| Line                          | A month | What it pays for                                                        |
+| ----------------------------- | ------- | ----------------------------------------------------------------------- |
+| Core contributors             | $6,000  | The people who run intuition.box full time.                             |
+| Grants, bounties and missions | $4,000  | Builders' missions, bounties, grants and rewards for work already done. |
+
+Each line also says who decides how it is spent today.
+
+<Callout type="info">
+  This split was set when the DAO was funded. It is documented, not on-chain:
+  the signers of the DAO's Safes apply it, and no vote has changed it yet.
+</Callout>
+
+Members already decide about $1,000 of it: each weekly quest pays $250 to the three entries members vote for. See [How winners are decided](/docs/guide/results).
+
+## What moved
+
+A table of the money that entered and left the DAO's two Safes each month, read from Ethereum.
+
+| Column                | Meaning                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| Month (UTC)           | The calendar month, in UTC. At most the six latest months with a transfer are shown. |
+| Received              | What came in from outside the two Safes.                                             |
+| Paid out              | What was sent outside the two Safes.                                                 |
+| Of the monthly budget | The amount paid out, as a share of $10,000.                                          |
+
+- Transfers between the two Safes are not counted.
+- Stablecoins are counted at $1.
+- The current month is still running, so its row is not final.
+- A month the app cannot read in full is left out.
+- When Ethereum cannot be read, the page shows without this table and says "The Safes couldn't be read just now."
+
+Every transfer is on the [Treasury](/docs/guide/treasury) page.
+
+## What members ask for
+
+Anyone with a wallet proposes a budget line, and anyone stakes FOR or AGAINST it. A budget line is a claim on Intuition: the line, "is budget line of", "intuition.box".
+
+### Propose a budget line
+
+<Steps>
+<Step>
+
+### Open the form
+
+Press "Propose a budget line" on the **Budget** page. "New proposal", at the top of the menu, does the same once you pick the type "Budget line". So does adding `?new=budget` to the address of any page of the app.
+
+</Step>
+<Step>
+
+### Fill in "Budget line"
+
+A few words, at most 80 characters. The form's example is "Community events".
+
+</Step>
+<Step>
+
+### Fill in "What it means"
+
+What the money pays for, and who would be paid. At most 600 characters. You do not enter an amount of dollars: it comes from the support each line gets.
+
+</Step>
+<Step>
+
+### Enter an amount in "Your FOR stake"
+
+The form proposes 0.01 and refuses an amount under the protocol's minimum deposit.
+
+</Step>
+<Step>
+
+### Read what you pay
+
+The form gives the total and its parts, under the stake.
+
+</Step>
+<Step>
+
+### Press "Propose and stake" and confirm in your wallet
+
+The form then says "Proposed", with the name and your stake, and the **Budget** page updates.
+
+</Step>
+</Steps>
+
+### What it costs
+
+A new budget line takes two transactions:
+
+| Transaction | What it pays                                                |
+| ----------- | ----------------------------------------------------------- |
+| First       | The protocol's cost to create the budget line on Intuition. |
+| Second      | The protocol's fee to create the claim, and your FOR stake. |
+
+The protocol sets both costs and can change them, so the form reads them live and shows the exact amounts before you confirm. Your stake is deposited on the FOR side of the claim, and you can withdraw it later.
+
+If someone already proposed the same line with the same words, nothing new is created: your stake is added to the existing claim.
+
+### Stake on a line
+
+The list uses the same sliders as a quest's Vote tab. See [Voting on entries](/docs/guide/voting).
+
+| Stake   | What it says                             |
+| ------- | ---------------------------------------- |
+| FOR     | The budget should pay for this line.     |
+| AGAINST | The budget should not pay for this line. |
+
+### How the stakes become a split
+
+Above the list, the page shows each line with a percentage and an amount in dollars.
+
+<Steps>
+<Step>
+
+### Net support
+
+For each line: the TRUST staked FOR, less the TRUST staked AGAINST. A line more opposed than backed counts for zero, never less.
+
+</Step>
+<Step>
+
+### Share
+
+Each line's net support, divided by the net support of all lines.
+
+</Step>
+<Step>
+
+### Amount
+
+That share of the $10,000, rounded to the dollar.
+
+</Step>
+</Steps>
+
+With no net support on any line, the page shows no split.
+
+## What a stake does not mean
+
+<Callout type="warn">
+  The split members ask for is a signal to the signers of the Safes, not a
+  transfer. A stake moves no money, and the split in force stays the one under
+  "The split today" until the signers apply another.
+</Callout>
+
+- **Weight by TRUST.** The split follows the TRUST staked, not one member, one voice: an account that stakes more weighs more, and it does not have to be a member.
+- **No delegated stake.** A delegate cannot stake on a budget line for you. Delegation covers quest votes only. See [Delegation](/docs/delegation).
+- **Not run on a network yet.** Proposing a budget line is covered by the app's automated tests. It has not been run on the Intuition testnet yet.
+
+Sources: `spec/plan/dao-app.md` (D7 to D10), `apps/web/src/routes/budget.tsx`, `apps/web/src/dao/propose-claim-form.tsx`, `apps/web/src/dao/dao-claims.ts`, `apps/web/src/dao/claim-support.ts`, `apps/web/src/components/composer.tsx`, `packages/core/src/dao/budget.ts`, `packages/core/src/dao/claims.ts`, `packages/core/src/treasury/transfers.ts`.
