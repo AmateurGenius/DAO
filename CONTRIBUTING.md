@@ -88,6 +88,7 @@ maintainer privately on the intuition.box Discord first.
 
 ## Mission 11 rewards
 
-Contributions to the app between 2026-12-14 and 2027-01-15 take part in the Mission 11 reward.
-The rules, the dates and how the split is decided are in the mission's issue:
+The mission opens on dao.intuition.box on 2026-12-21 and contributions to the app take part in
+the Mission 11 reward until 2027-01-15. The rules and how the split is decided are in the
+mission's issue:
 [intuition-box/Liquid-Democracy#2](https://github.com/intuition-box/Liquid-Democracy/issues/2).
