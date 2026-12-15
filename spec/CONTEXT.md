@@ -1,7 +1,52 @@
-# Intuition.box Quest: glossary
+# intuition.box DAO: glossary
 
-A weekly quest whose winners the Intuition.box members pick, on the Intuition graph. Anyone
-votes, and may lend their vote to someone else; members' votes pick the winners.
+The app where intuition.box members decide: its values, its members, its budget, and a weekly
+quest whose winners they pick, on the Intuition graph. Anyone stakes, and may lend their quest
+vote to someone else; members' votes pick the quest winners.
+
+## The DAO
+
+**DAO**: intuition.box, the organization the app serves. Its atom is `intuition.box`, the object
+of every membership, value and budget line claim. The app's name is "intuition.box DAO".
+_Avoid_: platform, Quest (as the app's name).
+
+**Area**: a part of the DAO that members decide, with its own page: quests, values, members,
+budget, treasury.
+_Avoid_: module, section, initiative (in the app's words).
+
+**Value**: something intuition.box stands for, as the claim `(value, is value of, intuition.box)`
+that anyone proposes and stakes FOR or AGAINST.
+_Avoid_: principle, rule.
+
+**Budget**: the $10,000 a month the DAO receives, and how it is split.
+_Avoid_: funding (for the split), treasury.
+
+**Split**: the parts of the monthly budget. The split today is documented and applied by the
+Safes' signers; it is not on-chain.
+_Avoid_: allocation, breakdown.
+
+**Budget line**: something the budget should pay for, as the claim
+`(budget line, is budget line of, intuition.box)` that anyone proposes and stakes on.
+_Avoid_: category, item, proposal (alone).
+
+**Signal**: what members' stakes on budget lines ask for: each line's part of the net support,
+shown as a part of the budget. It moves no money.
+_Avoid_: vote result, decision, allocation.
+
+**Treasury**: what the DAO holds, in two Safe accounts on Ethereum. Also the name of the Safe
+that receives the monthly funding.
+_Avoid_: wallet, vault (a vault is an Intuition term's).
+
+**Safe**: one of the DAO's two multisig accounts on Ethereum, Operations and Treasury. A
+transfer needs several signers.
+_Avoid_: multisig wallet, account (alone: the app's accounts are on Intuition).
+
+**Signer**: an owner of a Safe, shown as an address.
+_Avoid_: owner, admin (an admin schedules quests).
+
+**Internal transfer**: a transfer between the DAO's two Safes. It counts neither as money in
+nor as money out.
+_Avoid_: refill (in the code), self-transfer.
 
 ## Quests
 

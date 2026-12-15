@@ -75,10 +75,10 @@ Without this approval the MultiVault reverts with `MultiVault_SenderNotApproved`
 
 ## Two barriers against a withdrawal
 
-| Barrier                                                   | What it refuses                                                                                                                                       |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The MultiVault approval is `DEPOSIT`, not `BOTH`          | A redeem of the wallet's shares by the voting account (`MultiVault_RedeemerNotApproved`). Nothing in Quest needs more: a delegate only ever deposits. |
-| The enforcer, for anything that goes through a delegation | A redeem from a delegate (`DelegateCannotRedeem`), any target other than the MultiVault, any receiver other than the owner's wallet                   |
+| Barrier                                                   | What it refuses                                                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The MultiVault approval is `DEPOSIT`, not `BOTH`          | A redeem of the wallet's shares by the voting account (`MultiVault_RedeemerNotApproved`). Nothing in the app needs more: a delegate only ever deposits. |
+| The enforcer, for anything that goes through a delegation | A redeem from a delegate (`DelegateCannotRedeem`), any target other than the MultiVault, any receiver other than the owner's wallet                     |
 
 Through a delegation the budget can leave the voting account in one way only: as a deposit on a quest entry, credited to the wallet.
 

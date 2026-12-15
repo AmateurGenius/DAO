@@ -26,7 +26,6 @@ import { shortAddress } from "@/components/account";
 import { fmtTrust, parseAmount } from "@/components/amount";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
-import { BLOCK_EXPLORER_URL, CURRENCY_SYMBOL } from "@/lib/constants";
 
 import { linkPrompt, SCOPE_LABEL, setupPrompt } from "./agent-prompt";
 import {
@@ -298,7 +297,7 @@ function Limits({ agent, read }: { agent: AgentAccountHook; read: AgentRead }) {
                 <div className="w-40">
                   <Field
                     id={`agent-cap-${scope}`}
-                    label={`Cap (${CURRENCY_SYMBOL})`}
+                    label={`Cap (${INTUITION.currencySymbol})`}
                   >
                     <Input
                       id={`agent-cap-${scope}`}
@@ -540,7 +539,7 @@ export function AgentDelegationAccountSettings({
         <DetailList>
           <Detail label="Address" mono>
             <a
-              href={`${BLOCK_EXPLORER_URL}/address/${account.address}`}
+              href={`${INTUITION.explorerUrl}/address/${account.address}`}
               target="_blank"
               rel="noreferrer"
               className="underline decoration-line underline-offset-2 hover:text-contrast focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"

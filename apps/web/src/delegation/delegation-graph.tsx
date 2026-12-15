@@ -6,11 +6,11 @@ import {
   type GraphLink,
   type GraphNode,
 } from "@intuition-box/core/delegation/delegation-graph";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { NoValue } from "@intuition-box/ui/no-value";
 import { formatEther } from "viem";
 
 import { accountName, shortAddress } from "@/components/account";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 
 /**
  * The delegation graph, drawn like the explainer's liquid voting scene:
@@ -99,12 +99,12 @@ export function DelegationGraph({
     l.capPerQuest === null ? (
       <NoValue label="Unknown" />
     ) : (
-      `${formatEther(l.capPerQuest)} ${CURRENCY_SYMBOL}`
+      `${formatEther(l.capPerQuest)} ${INTUITION.currencySymbol}`
     );
   const capPhraseOf = (l: GraphLink) =>
     l.capPerQuest === null
       ? "cap unknown"
-      : `up to ${formatEther(l.capPerQuest)} ${CURRENCY_SYMBOL} per quest`;
+      : `up to ${formatEther(l.capPerQuest)} ${INTUITION.currencySymbol} per quest`;
   const expiryOf = (l: GraphLink) =>
     l.expiresAt === null
       ? "No expiry"

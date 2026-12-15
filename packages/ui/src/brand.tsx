@@ -52,7 +52,7 @@ export function Wordmark({ className }: { className?: string }) {
 export function ProductBadge() {
   return (
     <span className="rounded-md bg-primary px-1.5 py-0.5 text-xs font-medium text-white">
-      Quest
+      DAO
     </span>
   );
 }

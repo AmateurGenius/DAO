@@ -384,7 +384,7 @@ async function triples(
 
 // ------------------------------------------------------------------ content
 
-const BRIEFS = "https://github.com/intuition-box/Quest";
+const BRIEFS = "https://github.com/intuition-box/quests";
 const quests: Array<Thing & { by: number }> = [
   {
     by: 1,

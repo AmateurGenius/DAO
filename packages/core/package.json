@@ -5,10 +5,12 @@
   "description": "The DAO's rules with no React, for quests, delegation and the Intuition protocol.",
   "type": "module",
   "exports": {
+    "./dao/*": "./src/dao/*.ts",
     "./delegation/*": "./src/delegation/*.ts",
     "./intuition/*": "./src/intuition/*.ts",
     "./quests/*": "./src/quests/*.ts",
-    "./test/*": "./src/test/*.ts"
+    "./test/*": "./src/test/*.ts",
+    "./treasury/*": "./src/treasury/*.ts"
   },
   "scripts": {
     "resolve": "bun scripts/resolve-quest.ts",

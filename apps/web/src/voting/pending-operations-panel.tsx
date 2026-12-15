@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   Dialog,
   DialogContent,
@@ -9,7 +10,6 @@ import {
 } from "@waveso/ui/dialog";
 
 import { StepMark, type StepState } from "@/components/step-mark";
-import { BLOCK_EXPLORER_URL } from "@/lib/constants";
 
 /** How long the finished state stays visible before the modal closes itself. */
 const AUTO_CLOSE_MS = 1500;
@@ -112,7 +112,7 @@ const lineColor = (kind: OpLine["kind"]) =>
 function TxLink({ hash }: { hash: string }) {
   return (
     <a
-      href={`${BLOCK_EXPLORER_URL}/tx/${hash}`}
+      href={`${INTUITION.explorerUrl}/tx/${hash}`}
       target="_blank"
       rel="noreferrer"
       className="inline-block text-xs text-muted underline hover:text-contrast"

@@ -6,13 +6,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { Link } from "react-router";
 
 import {
   DELEGATE_CLOSES,
   DELEGATE_OPENS,
 } from "@intuition-box/core/delegation/quest-vote-enforcer";
-import { Button } from "@waveso/ui/button";
+import { Button, buttonVariants } from "@waveso/ui/button";
 
+import { useComposerHref } from "@/components/use-composer-href";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -26,88 +28,6 @@ const OPENS_DAY = Number(DELEGATE_OPENS / DAY);
 const CLOSES_DAYS = Number(DELEGATE_CLOSES / DAY);
 
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
-
-/** You, your voice split between three delegates, one of whom passes it on. */
-function SplitDiagram() {
-  const delegates = [
-    { y: 34, share: "50 %", width: 5 },
-    { y: 100, share: "30 %", width: 3.2 },
-    { y: 166, share: "20 %", width: 2.2 },
-  ];
-  return (
-    <svg
-      viewBox="0 0 520 200"
-      role="img"
-      aria-label="Your voice goes to three delegates in shares of 50, 30 and 20 percent. One of them passes its share on to someone else."
-      className="block h-auto w-full max-w-130 text-contrast"
-    >
-      <g fontSize="13" fill="currentColor" style={{ fontFamily: "inherit" }}>
-        {delegates.map((d) => (
-          <g key={d.y}>
-            <path
-              d={`M70 100 C 150 100, 150 ${d.y}, 236 ${d.y}`}
-              fill="none"
-              className="stroke-primary"
-              strokeOpacity={0.75}
-              strokeWidth={d.width}
-              strokeLinecap="round"
-            />
-            <circle
-              cx={256}
-              cy={d.y}
-              r={17}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={0.5}
-              strokeWidth={1.5}
-            />
-            <text x={286} y={d.y + 5} className="font-mono" fillOpacity={0.9}>
-              {d.share}
-            </text>
-          </g>
-        ))}
-        <path
-          d="M340 166 L 424 166"
-          fill="none"
-          className="stroke-primary"
-          strokeOpacity={0.75}
-          strokeWidth={2.2}
-          strokeDasharray="5 5"
-          strokeLinecap="round"
-        />
-        <circle
-          cx={444}
-          cy={166}
-          r={17}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity={0.5}
-          strokeWidth={1.5}
-          strokeDasharray="4 4"
-        />
-        <text
-          x={444}
-          y={137}
-          textAnchor="middle"
-          fontSize={12}
-          fillOpacity={0.55}
-        >
-          passed on
-        </text>
-        <circle cx={48} cy={100} r={24} className="fill-primary" />
-        <text
-          x={48}
-          y={105}
-          textAnchor="middle"
-          fontWeight={600}
-          className="fill-white"
-        >
-          You
-        </text>
-      </g>
-    </svg>
-  );
-}
 
 /** A quest's week, cut where the enforcer opens and closes the delegates' window. */
 function WeekTimeline() {
@@ -158,7 +78,92 @@ function WeekTimeline() {
   );
 }
 
-function Limits() {
+/** What a quest is, as a ledger: the few numbers that define it. */
+function QuestFacts() {
+  const rows = [
+    ["Every week", "one quest"],
+    ["Open to", "anyone in the community"],
+    ["Reward", "$250"],
+    ["Shared between", "the top three entries"],
+    ["Decided by", "members, one vote each"],
+  ];
+  return (
+    <dl className="divide-y divide-line">
+      {rows.map(([k, v]) => (
+        <div
+          key={k}
+          className="flex items-baseline justify-between gap-4 py-2.5"
+        >
+          <dt className="text-sm text-muted">{k}</dt>
+          <dd className="text-right font-medium text-contrast">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What the DAO's members decide: one vote is open, the rest is theirs to open. */
+function DaoAreas() {
+  const areas = [
+    ["Quests", "Which work wins each week’s reward", true],
+    ["Values", "What intuition.box stands for", false],
+    ["Members", "Who is one of us", false],
+    ["Budget", "How each month’s funding is split", false],
+    ["Treasury", "What the DAO holds, and what leaves it", false],
+    ["DAO rules", "How we decide, and how that changes", false],
+  ] as const;
+  // opens the composer over this page; the type can be changed there
+  const proposeHref = useComposerHref("quest");
+  return (
+    <div>
+      <ul className="divide-y divide-line">
+        {areas.map(([name, what, open]) => (
+          <li
+            key={name}
+            className="flex items-baseline justify-between gap-4 py-2.5"
+          >
+            <span>
+              <span className="font-medium text-contrast">{name}</span>
+              <span className="block text-sm text-muted">{what}</span>
+            </span>
+            {open && (
+              <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                Voting now
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-sm text-subtle">
+          Members decide what we vote on next.
+        </p>
+        <Link
+          to={proposeHref}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          Propose an idea
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One classic way to decide together: five members on the left, the decision
+ * on the right, through one representative when `rep`. Then what it gives and
+ * what it costs.
+ */
+function ClassicWay({
+  rep,
+  pros,
+  cons,
+}: {
+  rep: boolean;
+  pros: string[];
+  cons: string[];
+}) {
+  const ys = [14, 32, 50, 68, 86];
   const list = (title: string, items: string[], mark: string, cls: string) => (
     <div>
       <h4 className="text-xs font-medium tracking-widest text-subtle uppercase">
@@ -180,95 +185,6 @@ function Limits() {
     </div>
   );
   return (
-    <div className="grid gap-6 @xl:grid-cols-2">
-      {list(
-        "A delegate can",
-        [
-          "Stake for you once per quest, with their own split",
-          "Spend up to their share of your budget per quest",
-          "Pass your voice on to their own delegates",
-        ],
-        "+",
-        "text-primary",
-      )}
-      {list(
-        "A delegate cannot",
-        [
-          "Withdraw anything: your account only deposits, in your name",
-          "Go past the cap you set",
-          "Vote on the last day, or stop you from changing their vote",
-        ],
-        "−",
-        "text-warning",
-      )}
-    </div>
-  );
-}
-
-/** What a quest is, as a ledger: the few numbers that define it. */
-function QuestFacts() {
-  const rows = [
-    ["Every week", "one quest"],
-    ["Open to", "anyone in the community"],
-    ["Reward", "$250"],
-    ["Shared between", "the top three entries"],
-  ];
-  return (
-    <dl className="divide-y divide-line">
-      {rows.map(([k, v]) => (
-        <div
-          key={k}
-          className="flex items-baseline justify-between gap-4 py-2.5"
-        >
-          <dt className="text-sm text-muted">{k}</dt>
-          <dd className="text-right font-medium text-contrast">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** An example of the split members vote: three winners, the $250 in proportion to their scores. */
-function RewardSplit() {
-  const entries = [
-    { name: "Entry A", share: 52 },
-    { name: "Entry B", share: 31 },
-    { name: "Entry C", share: 17 },
-  ];
-  return (
-    <div>
-      <p className="text-xs text-subtle">
-        Example: how members’ votes split the reward
-      </p>
-      <ul className="mt-3 space-y-3">
-        {entries.map((e) => (
-          <li key={e.name}>
-            <div className="flex items-baseline justify-between text-sm">
-              <span className="text-contrast">{e.name}</span>
-              <span className="font-mono text-contrast tabular-nums">
-                {e.share} %{" "}
-                <span className="text-subtle">
-                  · ${((250 * e.share) / 100).toFixed(2)}
-                </span>
-              </span>
-            </div>
-            <div aria-hidden className="mt-1.5 h-2 rounded-full bg-secondary">
-              <div
-                className="h-2 rounded-full bg-primary"
-                style={{ width: `${e.share}%` }}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** The two classic ways, five members on the left and the decision on the right (explainer, "Two classic ways"). */
-function ClassicWays() {
-  const ys = [14, 32, 50, 68, 86];
-  const way = (name: string, line: string, cost: string, rep: boolean) => (
     <div>
       <svg
         viewBox="0 0 160 100"
@@ -317,30 +233,65 @@ function ClassicWays() {
           strokeWidth={1.5}
         />
       </svg>
-      <h4 className="mt-3 font-medium text-contrast">{name}</h4>
-      <p className="mt-1 text-sm leading-snug text-muted">{line}</p>
-      <p className="mt-1.5 text-sm leading-snug text-warning">{cost}</p>
+      <div className="mt-5 grid gap-6 @xl:grid-cols-2">
+        {list("What it gives", pros, "+", "text-primary")}
+        {list("What it costs", cons, "−", "text-warning")}
+      </div>
+    </div>
+  );
+}
+
+/** Where the DAO starts and where its members may take it: how much a voice weighs. */
+function DemocracyToMeritocracy() {
+  const stage = (
+    when: string,
+    name: string,
+    weight: string,
+    lines: string[],
+    now: boolean,
+  ) => (
+    <div
+      className={`rounded-lg border px-4 py-3 ${now ? "border-primary/40 bg-primary/10" : "border-dashed border-line"}`}
+    >
+      <span
+        className={`text-xs font-medium tracking-widest uppercase ${now ? "text-primary" : "text-subtle"}`}
+      >
+        {when}
+      </span>
+      <h4 className="mt-1 font-medium text-contrast">{name}</h4>
+      <p className="mt-1 text-sm leading-snug text-contrast">{weight}</p>
+      <ul className="mt-2 space-y-1 text-sm leading-snug text-muted">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
     </div>
   );
   return (
-    <div className="grid gap-6 @xl:grid-cols-2">
-      {way(
-        "Direct",
-        "Everyone votes on everything.",
-        "Nobody has time to read every proposal, so turnout collapses.",
-        false,
-      )}
-      {way(
-        "Representative",
-        "You pick one person to vote on everything for you.",
-        "One person holds your voice on every subject, whether they know it or not.",
+    <div className="grid gap-4 @xl:grid-cols-2">
+      {stage(
+        "Today",
+        "Liquid democracy",
+        "One member, one vote.",
+        ["Cast it yourself or lend it", "The amount you stake changes nothing"],
         true,
+      )}
+      {stage(
+        "If members vote for it",
+        "Liquid meritocracy",
+        "A voice weighs by reputation.",
+        [
+          "Computed from the Intuition graph",
+          "Contributions, relationships and more, never bought",
+          "Still yours to cast or lend",
+        ],
+        false,
       )}
     </div>
   );
 }
 
-/** What most DAOs' delegation does, against what Quest does: the same four questions. */
+/** What most DAOs' delegation does, against what intuition.box does: the same five questions. */
 function TodayVsQuest() {
   const rows = [
     [
@@ -374,7 +325,7 @@ function TodayVsQuest() {
               <span className="sr-only">Question</span>
             </th>
             <th className="pr-3 pb-2 font-medium">Most DAOs today</th>
-            <th className="pb-2 font-medium text-primary">Quest</th>
+            <th className="pb-2 font-medium text-primary">Intuition.box</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -390,29 +341,6 @@ function TodayVsQuest() {
         </tbody>
       </table>
     </div>
-  );
-}
-
-/** One delegated vote as the activity feed records it: both names on it. */
-function VoteRecord() {
-  const rows = [
-    ["Vote of", "you", "the position is yours, in your wallet"],
-    ["Cast by", "your delegate", "named on the same transaction"],
-    ["Paid from", "your voting account", "the budget you funded"],
-    ["Visible in", "Activity and your History", "“Cast for me”"],
-  ];
-  return (
-    <dl className="divide-y divide-line">
-      {rows.map(([k, v, note]) => (
-        <div key={k} className="grid grid-cols-[6.5rem_1fr] gap-x-4 py-2.5">
-          <dt className="text-sm text-muted">{k}</dt>
-          <dd>
-            <span className="font-medium text-contrast">{v}</span>
-            <span className="block text-xs text-subtle">{note}</span>
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -466,7 +394,12 @@ function WithOrWithoutYou() {
   );
 }
 
-const CHAPTERS = ["Quest", "The problem", "Liquid voting", "In Quest"] as const;
+const CHAPTERS = [
+  "Intuition.box DAO",
+  "Voting today",
+  "Liquid voting",
+  "The quest",
+] as const;
 type Chapter = (typeof CHAPTERS)[number];
 
 type Screen = {
@@ -483,42 +416,64 @@ type Screen = {
 
 const SCREENS: readonly Screen[] = [
   {
-    chapter: "Quest",
-    title: "One week, one quest, $250",
+    chapter: "Intuition.box DAO",
+    title: "Intuition.box members vote on everything",
     body: (
       <>
-        Every week a new quest goes live. Anyone in the Intuition.box community
-        can take it on and link their work before the week ends. At the end,
-        $250 goes to the three best entries.
+        Intuition.box is run by its members: what it stands for, who is one of
+        us, where the money goes, which work gets rewarded, and the rules
+        themselves. Every decision is a claim on Intuition that members stake
+        TRUST for or against, so anyone can read who decided what. We start with
+        one vote, the weekly quest.
       </>
     ),
-    visual: () => <QuestFacts />,
+    visual: () => <DaoAreas />,
   },
   {
-    chapter: "Quest",
-    title: "Intuition.box members decide the split",
+    chapter: "Voting today",
+    title: "Direct voting: everyone votes on everything",
     body: (
       <>
-        Every entry is a claim on Intuition. Members vote by staking TRUST for
-        or against it. Each member counts for one vote, whatever the amount:
-        only how they spread their stakes between the entries matters. The top
-        three share the reward in proportion to their scores.
+        The simplest way to decide together: every member votes on every
+        proposal. It works for a few decisions a year. A DAO that decides every
+        week asks for more attention than anyone has.
       </>
     ),
-    visual: () => <RewardSplit />,
+    visual: () => (
+      <ClassicWay
+        rep={false}
+        pros={["Every member counts the same", "Nobody speaks in your place"]}
+        cons={[
+          "Nobody has time to read every proposal, so turnout collapses",
+          "Those with the most time end up deciding",
+        ]}
+      />
+    ),
   },
   {
-    chapter: "The problem",
-    title: "Two classic ways to decide together, and what each costs",
+    chapter: "Voting today",
+    title: "Delegated voting: one person votes for you",
     body: (
       <>
-        A quest every week means a decision every week. If everyone must vote
-        each time, most people stop. If everyone hands their vote to one
-        representative, a few people decide everything. Both are a bad fit for a
-        community that wants every member to count.
+        The usual answer: hand your vote to a delegate who follows things for
+        you. Decisions get made, but your voice now sits with one person, on
+        every subject, until you take it back.
       </>
     ),
-    visual: () => <ClassicWays />,
+    visual: () => (
+      <ClassicWay
+        rep
+        pros={[
+          "Decisions get made when you are away",
+          "People who follow the subject cast the votes",
+        ]}
+        cons={[
+          "One person holds all your weight, on subjects they may not know",
+          "A few delegates end up deciding everything",
+          "The record shows the delegate, not the people behind the vote",
+        ]}
+      />
+    ),
   },
   {
     chapter: "Liquid voting",
@@ -535,84 +490,70 @@ const SCREENS: readonly Screen[] = [
     wide: true,
   },
   {
-    chapter: "In Quest",
-    title: "Most DAOs stop halfway. Quest goes further",
+    chapter: "Liquid voting",
+    title: "Most DAOs stop halfway. Intuition.box goes further",
     body: (
       <>
-        The delegation most DAOs use gives one delegate all of your weight, on
-        every subject, and that delegate cannot pass it on. Quest keeps what
-        liquid voting promises: several delegates, chains of trust, a scope, and
-        your own vote always above theirs.
+        Here you split your voice between several delegates, in shares you set,
+        and they can pass it on. Your own vote always stands above theirs. And a
+        vote cast for you is your vote on the record, with the delegate who cast
+        it named beside it.
       </>
     ),
     visual: () => <TodayVsQuest />,
   },
   {
-    chapter: "In Quest",
-    title: "Everyone chooses delegates",
+    chapter: "Liquid voting",
+    title: "We start as a liquid democracy. It may become a liquid meritocracy",
     body: (
       <>
-        In Quest, delegating is not a way to skip voting: every member names
-        delegates, people who stake small amounts of TRUST for them on each
-        quest. You split your voice between several of them, in shares you set,
-        for every quest or for one quest only.
+        Today every member counts for one vote, cast or lent. Later, members may
+        decide that a voice should weigh by its holder’s reputation, computed
+        from the Intuition graph: what they contributed, who trusts them, and
+        whatever else members choose to count. That change is a rule of the DAO,
+        so members vote on it.
       </>
     ),
-    visual: () => <SplitDiagram />,
+    visual: () => <DemocracyToMeritocracy />,
   },
   {
-    chapter: "In Quest",
-    title: "They back your vote, or stand in for it",
+    chapter: "The quest",
+    title: "The first vote: one week, one quest, $250",
     body: (
       <>
-        When you vote yourself, your delegates only add small stakes beside
-        yours, and never on the side opposite to what you voted. When you don’t
-        vote, their stakes together are 100 % of your vote, each delegate
-        splitting their share between the entries as they see fit.
+        Every week a new quest goes live. Anyone in the community can take it on
+        and link their work before the week ends. Every entry is a claim that
+        members stake for or against. Each member counts for one vote, whatever
+        the amount, and the top three share the reward.
+      </>
+    ),
+    visual: () => <QuestFacts />,
+  },
+  {
+    chapter: "The quest",
+    title: "Your delegates back your vote, or stand in for it",
+    body: (
+      <>
+        Every member names delegates, who stake small amounts of TRUST for them
+        on each quest. When you vote yourself, they only add small stakes beside
+        yours, never on the opposite side. When you don’t vote, their stakes
+        together are 100 % of your vote.
       </>
     ),
     visual: () => <WithOrWithoutYou />,
   },
   {
-    chapter: "In Quest",
-    title: "Every delegated vote names both of you",
+    chapter: "The quest",
+    title: "The last word is yours, within limits you set",
     body: (
       <>
-        In most DAOs a proposal records the delegate and a total, and the people
-        behind it disappear. Here a vote cast for you is your vote on the
-        record, with the delegate who cast it beside it. A delegate answers for
-        how they used your voice, and you answer for whom you lent it to.
-      </>
-    ),
-    visual: () => <VoteRecord />,
-  },
-  {
-    chapter: "In Quest",
-    title: "A quest has three phases",
-    body: (
-      <>
-        You can vote from the first day to the last. Delegates join{" "}
-        {days(OPENS_DAY)} in, once you have had time to vote first, and stop{" "}
-        {days(CLOSES_DAYS)} before the end. The end is yours alone: you can
-        change or withdraw anything a delegate cast for you, so your own vote
-        always has the last word.
+        Delegates join {days(OPENS_DAY)} in, once you have had time to vote
+        first, and stop {days(CLOSES_DAYS)} before the end, so you can change
+        anything they cast for you. They stake from a voting account you fund,
+        up to a cap you set per quest, and you can revoke them at any time.
       </>
     ),
     visual: () => <WeekTimeline />,
-  },
-  {
-    chapter: "In Quest",
-    title: "You set the limits",
-    body: (
-      <>
-        Delegates stake from a voting account you fund with a small budget. You
-        decide how much they may spend per quest, and you can revoke one
-        delegate, or all of them at once, at any time. What they choose to vote
-        is theirs to decide: lending a vote means trusting judgment, not
-        dictating it.
-      </>
-    ),
-    visual: () => <Limits />,
   },
 ];
 
@@ -761,7 +702,8 @@ function Timeline({
             <li
               key={chapter}
               style={{ flexGrow: beats.length + 1, flexBasis: 0 }}
-              className="min-w-0"
+              // wide enough for its name where there is room: a one-screen chapter is a short track
+              className="min-w-0 @3xl:min-w-fit"
             >
               <div
                 ref={(el) => {
@@ -886,11 +828,13 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
       </div>
 
       <div
-        className={
+        // one height for every screen, the tallest visual's (the DAO's areas),
+        // so the card does not jump from one screen to the next
+        className={`grid items-center gap-8 @4xl:min-h-120 ${
           screen.wide
-            ? "grid gap-6"
-            : "grid items-center gap-8 @4xl:min-h-76 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
-        }
+            ? "@4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)]"
+            : "@4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]"
+        }`}
       >
         <div>
           <h2
@@ -899,9 +843,7 @@ export function HowItWorks({ onDone }: { onDone: () => void }) {
           >
             {screen.title}
           </h2>
-          <p
-            className={`mt-3 text-base leading-relaxed text-muted ${screen.wide ? "max-w-2xl" : "max-w-prose"}`}
-          >
+          <p className="mt-3 max-w-prose text-base leading-relaxed text-muted">
             {screen.body}
           </p>
         </div>

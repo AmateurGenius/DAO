@@ -1,7 +1,31 @@
 ---
-title: What Quest is
-description: One quest a week, a reward shared between three winners, and the Intuition.box members' votes deciding who wins.
+title: What the app is
+description: The intuition.box DAO's app, the areas members decide in it, and how its first initiative, the weekly quest, works.
 ---
+
+intuition.box DAO is the DAO's app. Members decide there what intuition.box stands for, who its members are and where its budget goes. Every decision is a claim on the Intuition graph, backed with a stake of TRUST.
+
+The app is at [dao.intuition.box](https://dao.intuition.box).
+
+## The areas
+
+The home page has one card per area, each with a figure and a link to its page.
+
+| Area     | What you do there                                                                                         | Guide                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Quests   | Submit an entry, vote, propose a quest. The members' votes pick the three winners of each weekly quest.   | [How a week runs](/docs/guide/a-week)                   |
+| Values   | Propose a value, and stake FOR or AGAINST the ones proposed. The list ranks them by stake.                | [Values](/docs/guide/values)                            |
+| Members  | Nominate an account, and stake FOR or AGAINST a nomination. Approvers decide who is a member.             | [Members, participants and admins](/docs/guide/members) |
+| Budget   | Read how the monthly funding is split and what moved, propose a budget line and stake on the ones listed. | [Budget](/docs/guide/budget)                            |
+| Treasury | Read what the DAO's two Safe accounts hold, who signs their transfers, and their recent transfers.        | [Treasury](/docs/guide/treasury)                        |
+
+<Callout type="warn">
+  The areas do not count the same way. A quest counts each member once, whatever
+  the amount staked. Values and budget lines rank by the TRUST staked: more
+  TRUST weighs more, and it is not one member, one voice.
+</Callout>
+
+## Quests, the first initiative
 
 <Facts>
   <Fact value="1" label="quest every week" />
@@ -12,9 +36,7 @@ description: One quest a week, a reward shared between three winners, and the In
 
 A quest is a weekly assignment with a brief and a cash reward. People link their work as entries, everyone votes, and the members' votes decide which three entries share the reward.
 
-The app is at [quest.dao.intuition.box](https://quest.dao.intuition.box).
-
-## The rule
+### The rule
 
 | Question                 | Answer                                                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
@@ -23,7 +45,7 @@ The app is at [quest.dao.intuition.box](https://quest.dao.intuition.box).
 | What is the reward?      | $250 per quest. The schedule form pre-fills 250 USDC; the admin who schedules a quest can set another amount. |
 | Who proposes the quests? | The team for the first two. The community from the third quest on.                                            |
 
-## Who is who
+### Who is who
 
 | Role        | Who                                                           | What they do                                                              |
 | ----------- | ------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -35,19 +57,22 @@ See [Members, participants and admins](/docs/guide/members).
 
 ## Everything is a claim on Intuition
 
-Quest keeps its data on the Intuition graph, a public knowledge graph on a blockchain where people stake the TRUST token on claims. A claim is a short statement in three parts.
+The app keeps what members decide on the Intuition graph, a public knowledge graph on a blockchain where people stake the TRUST token on claims. A claim is a short statement in three parts.
 
-| Thing    | On the graph                                                         |
-| -------- | -------------------------------------------------------------------- |
-| A quest  | A claim: the quest, "best of", the list "Intuition.box Quest"        |
-| An entry | A claim: a piece of work, "best of", a quest                         |
-| A vote   | A stake of TRUST on a claim: FOR to support it, AGAINST to oppose it |
+| Thing         | On the graph                                                         |
+| ------------- | -------------------------------------------------------------------- |
+| A quest       | A claim: the quest, "best of", the list "Intuition.box Quest"        |
+| An entry      | A claim: a piece of work, "best of", a quest                         |
+| A member      | A claim: an account, "is member of", "intuition.box"                 |
+| A value       | A claim: a value, "is value of", "intuition.box"                     |
+| A budget line | A claim: a budget line, "is budget line of", "intuition.box"         |
+| A vote        | A stake of TRUST on a claim: FOR to support it, AGAINST to oppose it |
 
-On the test network the token is shown as tTRUST.
+On the test network the token is shown as tTRUST. The treasury is the exception: its figures are read from Ethereum, where the DAO's Safe accounts are.
 
 ## Lending your vote
 
-You can name delegates: wallets that vote for you on a quest, within limits you set.
+You can name delegates: wallets that vote for you on a quest, within limits you set. Delegation covers quest votes only: a delegate cannot stake on a value or a budget line for you.
 
 <VoiceFlow />
 
@@ -55,25 +80,31 @@ This guide only mentions delegation where it changes what you see. The rest is i
 
 ## The pages of the app
 
-You can read every page without a wallet. Voting, submitting and proposing ask you to connect one.
+You can read every page without a wallet. Voting, staking, submitting and proposing ask you to connect one.
 
 <Tabs items={['Menu', 'Tabs of a quest']}>
 <Tab value="Menu">
 
-| Page             | What you do there                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| New proposal     | At the top of the menu, or the `C` key. Opens the composer to propose a quest, nominate someone or submit an entry. |
-| Profile          | Four tabs: Accounts, My delegates, Voices I carry and History.                                                      |
-| Quests           | The home page. Lists the quests, with filters: All, Live, Upcoming, Ended, Proposals.                               |
-| Proposals        | Stake FOR or AGAINST the quests that are proposed and not scheduled yet.                                            |
-| Members          | The approved members, the open vote on who should be a member, and a button to nominate someone.                    |
-| Delegations      | A graph of who lends their vote to whom.                                                                            |
-| Activity         | A feed across all quests: entries, votes and withdrawals.                                                           |
-| Schedule a quest | Admins only. Gives a proposal its week and its reward.                                                              |
-| Get started      | An introduction to Quest and to delegation, where you choose your delegates.                                        |
-| Docs             | This documentation.                                                                                                 |
+| Page             | What you do there                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New proposal     | At the top of the menu, or the `C` key. Opens the composer to propose a quest, nominate someone, submit an entry, propose a value or propose a budget line. |
+| Profile          | Four tabs: Accounts, My delegates, Voices I carry and History.                                                                                              |
+| Home             | One card per area members decide: Quests, Values, Members, Budget, Treasury.                                                                                |
+| Quests           | Lists the quests, with filters: All, Live, Upcoming, Ended, Proposals.                                                                                      |
+| Proposals        | Stake FOR or AGAINST the quests that are proposed and not scheduled yet.                                                                                    |
+| Values           | The values proposed for intuition.box, ranked by stake, and a button to propose one.                                                                        |
+| Members          | The approved members, the open vote on who should be a member, and a button to nominate someone.                                                            |
+| Budget           | The split of the monthly funding today, what moved each month, and the budget lines members ask for.                                                        |
+| Treasury         | The DAO's two Safe accounts on Ethereum: holdings, signers and recent transfers.                                                                            |
+| Delegations      | A graph of who lends their vote to whom.                                                                                                                    |
+| Activity         | A feed across all quests: entries, votes and withdrawals.                                                                                                   |
+| Schedule a quest | Admins only. Gives a proposal its week and its reward.                                                                                                      |
+| Get started      | An introduction to quests and to delegation, where you choose your delegates.                                                                               |
+| Docs             | This documentation.                                                                                                                                         |
 
-Every claim of Quest is also listed at `/vote-list`, up to 100, with a search by subject, predicate and object.
+The menu has three groups: "You" (Profile), "The DAO" (Home to Schedule a quest) and, at the foot, Get started and Docs.
+
+Every claim about a quest or an entry is also listed at `/vote-list`, up to 100, with a search by subject, predicate and object.
 
 </Tab>
 <Tab value="Tabs of a quest">
@@ -96,7 +127,10 @@ Every claim of Quest is also listed at `/vote-list`, up to 100, with a search by
   <Card title="Submitting an entry" href="/docs/guide/entries" />
   <Card title="Proposing a quest" href="/docs/guide/proposals" />
   <Card title="How winners are decided" href="/docs/guide/results" />
+  <Card title="Values" href="/docs/guide/values" />
+  <Card title="Budget" href="/docs/guide/budget" />
+  <Card title="Treasury" href="/docs/guide/treasury" />
   <Card title="Questions and answers" href="/docs/guide/faq" />
 </Cards>
 
-Sources: `README.md`, `spec/CONTEXT.md`, `spec/plan/quest-ontology.md`, `packages/core/src/quests/constants.ts`, `apps/web/src/home/home.tsx`, `apps/web/src/components/root-layout.tsx`, `apps/web/src/quests/quest-navbar.tsx`, `apps/web/src/routes/quest-overview.tsx`, `apps/web/src/routes/quest-details.tsx`, `apps/web/src/routes/vote-list.tsx`, `apps/web/src/profile/profile-tab.ts`.
+Sources: `README.md`, `spec/CONTEXT.md`, `spec/plan/quest-ontology.md`, `packages/core/src/quests/constants.ts`, `spec/plan/dao-app.md`, `apps/web/src/home/home.tsx`, `apps/web/src/quests/quests-page.tsx`, `apps/web/src/components/root-layout.tsx`, `apps/web/src/components/composer.tsx`, `packages/core/src/dao/claims.ts`, `apps/web/src/quests/quest-navbar.tsx`, `apps/web/src/routes/quest-overview.tsx`, `apps/web/src/routes/quest-details.tsx`, `apps/web/src/routes/vote-list.tsx`, `apps/web/src/profile/profile-tab.ts`.

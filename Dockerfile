@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# Intuition.box Quest: installed with bun, built and served with Node
+# The intuition.box DAO's app: installed with bun, built and served with Node
 # (react-router-serve), the runtime React Router supports and the one `bun run`
 # uses locally and in CI.
 #
-#   docker build -t quest .
-#   docker run -p 8080:8080 --env-file .env quest
+#   docker build -t dao .
+#   docker run -p 8080:8080 --env-file .env dao
 #
 # The repository root is a small bun workspace: the app (apps/web) plus the
 # packages it imports as source (packages/*). bun.lock pins every version and
@@ -39,11 +39,9 @@ COPY apps/web apps/web
 # Client-side values, baked into the browser bundle at build time.
 # In Coolify, set them as environment variables with "Build Variable" on.
 # Anything here is public: never pass a secret as a VITE_ variable.
-ARG VITE_DEPLOY_ENV
 ARG VITE_IPFS_GATEWAY
 ARG VITE_QUEST_ADMINS
-ENV VITE_DEPLOY_ENV=${VITE_DEPLOY_ENV} \
-    VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
+ENV VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
     VITE_QUEST_ADMINS=${VITE_QUEST_ADMINS} \
     NODE_ENV=production
 

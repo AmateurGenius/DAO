@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Button } from "@waveso/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@waveso/ui/menu";
@@ -27,7 +28,8 @@ export function AuthButton() {
           );
         }
 
-        if (chain.unsupported) {
+        // the network the visitor chose in the top bar, not just one the app knows
+        if (chain.unsupported || chain.id !== INTUITION.chain.id) {
           return (
             <Button variant="danger" onClick={openChainModal}>
               Wrong network

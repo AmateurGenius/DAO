@@ -1,12 +1,14 @@
-# Intuition.box Quest
+# intuition.box DAO
 
-One quest every week, $250 for three winners. Members take it on, and the community
-decides who wins, on the Intuition graph.
+The app where intuition.box members decide: what the DAO stands for (values), who its
+members are, where its budget goes, with its treasury in view. Quests are its first
+initiative: one quest every week, $250 for three winners, picked by the members' votes.
+Every decision is a claim on the Intuition graph, backed with a stake.
 
-Live: https://quest.dao.intuition.box · Explainer: https://explainer.dao.intuition.box
+Live: https://dao.intuition.box (until the move: https://quest.dao.intuition.box) · Explainer: https://explainer.dao.intuition.box
 
 Forked from [BuildProof](https://github.com/intuition-box/BuildProof) (hackathon
-voting on Intuition) and reworked for the Intuition.box Quest.
+voting on Intuition) and reworked for intuition.box, first as "Intuition.box Quest".
 
 ## How it works
 

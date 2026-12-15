@@ -4,7 +4,8 @@ import { defineChain, type Address } from "viem";
  * Intuition V2 network configuration (Intuition L3).
  * Source of truth: intuition skill `reference/network-config.md`.
  *
- * development / staging → testnet, production → mainnet.
+ * The visitor chooses the network (spec/plan/network-switch.md): testnet
+ * by default, mainnet on their word.
  */
 
 export const intuitionMainnet = defineChain({
@@ -70,12 +71,81 @@ export const INTUITION_NETWORKS: Record<
   },
 };
 
-// Read directly (not via app/consts) to avoid an import cycle.
-const deployEnv =
-  (import.meta.env?.VITE_DEPLOY_ENV as string | undefined) || "development";
+export type NetworkKey = IntuitionNetwork["key"];
 
-/** The Intuition network this build talks to. */
-export const INTUITION: IntuitionNetwork =
-  deployEnv === "production"
-    ? INTUITION_NETWORKS.mainnet
-    : INTUITION_NETWORKS.testnet;
+/** The network a visitor lands on: testnet, until they choose mainnet. */
+export const DEFAULT_NETWORK: NetworkKey = "testnet";
+
+/** The cookie that keeps the visitor's choice. The page reads it, so it is not HttpOnly. */
+export const NETWORK_COOKIE = "intuition-network";
+
+/** A network key from anything: the default for anything but "testnet" or "mainnet". */
+export const toNetworkKey = (value: unknown): NetworkKey =>
+  value === "mainnet" || value === "testnet" ? value : DEFAULT_NETWORK;
+
+/** The network a `Cookie` header (or `document.cookie`) names. */
+export function networkFromCookies(
+  cookies: string | null | undefined,
+): NetworkKey {
+  for (const part of (cookies ?? "").split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === NETWORK_COOKIE) return toNetworkKey(rest.join("="));
+  }
+  return DEFAULT_NETWORK;
+}
+
+/**
+ * Where the active network comes from on the server: the request being
+ * handled. The server sets it once (`network.server.ts`); without it, the
+ * browser's cookie, then the default.
+ */
+let serverResolver: (() => NetworkKey | undefined) | null = null;
+
+export function setNetworkResolver(resolve: () => NetworkKey | undefined) {
+  serverResolver = resolve;
+}
+
+// the browser keeps the network the page loaded with: changing it reloads the page
+let browserNetwork: NetworkKey | null = null;
+
+/** The network this request, or this page, talks to. */
+export function activeNetworkKey(): NetworkKey {
+  const fromRequest = serverResolver?.();
+  if (fromRequest) return fromRequest;
+  if (typeof document !== "undefined") {
+    browserNetwork ??= networkFromCookies(document.cookie);
+    return browserNetwork;
+  }
+  return DEFAULT_NETWORK;
+}
+
+const active = () => INTUITION_NETWORKS[activeNetworkKey()];
+
+/**
+ * The Intuition network in use, read each time a field is read: on the
+ * server, the one the request's visitor chose; in the browser, the page's.
+ * Keep the fields, not the object: a copy would freeze one network.
+ */
+export const INTUITION: IntuitionNetwork = {
+  get key() {
+    return active().key;
+  },
+  get chain() {
+    return active().chain;
+  },
+  get graphqlUrl() {
+    return active().graphqlUrl;
+  },
+  get graphqlWsUrl() {
+    return active().graphqlWsUrl;
+  },
+  get multivault() {
+    return active().multivault;
+  },
+  get explorerUrl() {
+    return active().explorerUrl;
+  },
+  get currencySymbol() {
+    return active().currencySymbol;
+  },
+};

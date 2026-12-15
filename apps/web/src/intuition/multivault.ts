@@ -26,7 +26,13 @@ import {
  *  - costs, curve and min deposit are read on-chain, never hard-coded
  */
 
-const MV = { address: INTUITION.multivault, abi: multivaultV2Abi } as const;
+// read when used: the visitor chooses the network, and changing it reloads the page
+const MV = {
+  get address() {
+    return INTUITION.multivault;
+  },
+  abi: multivaultV2Abi,
+} as const;
 const CHAIN_ID = INTUITION.chain.id;
 
 export const DEFAULT_SLIPPAGE_BPS = 100n; // 1%

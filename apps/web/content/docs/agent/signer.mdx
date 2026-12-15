@@ -116,6 +116,6 @@ The card says: "What your agent signed for this account stops counting: delegati
 ## Known limits
 
 - **Another browser or device** that does not keep your agent's setup shows the agent as one more browser key, "another device".
-- **Not on mainnet**: Quest delegation is on the testnet only.
+- **Not on mainnet**: the delegation of quest votes is on the testnet only.
 
 Sources: ADR 0105 (and 0032, 0036, 0081, 0094); `spec/plan/agent-account.md` ("Not done"); `apps/web/src/profile/control-dashboard.tsx`, `control-view.ts`; `apps/web/src/delegation/use-manager-security.ts` (`addAgent`); `apps/web/src/delegation/manager-security.tsx`; `packages/core/src/delegation/manager-recovery.ts` (`addAgentSigner`, `removeLostKeys`, `signerOf`), `chain-verification.ts`, `published-delegations.ts`; the skill `intuition-box/dao-agent-skill` (`skills/intuition/reference/delegation.md`, "The agent key as a signer of the delegation account"; `skills/intuition/operations/quest-delegation.md`).

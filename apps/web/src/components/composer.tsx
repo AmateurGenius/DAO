@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@waveso/ui/select";
 
+import { ProposeClaimForm } from "@/dao/propose-claim-form";
 import { NominateForm } from "@/members/nominate-form";
 import { ProposeQuestForm } from "@/quests/propose-quest-form";
 import { SubmitEntry } from "@/quests/submit-entry";
@@ -29,6 +30,8 @@ const TYPES: { value: ComposerType; label: string }[] = [
   { value: "quest", label: "Quest proposal" },
   { value: "member", label: "Nomination" },
   { value: "entry", label: "Entry" },
+  { value: "value", label: "Value" },
+  { value: "budget", label: "Budget line" },
 ];
 
 const isComposerType = (value: unknown): value is ComposerType =>
@@ -42,7 +45,7 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The one editor that creates everything the DAO has: a quest proposal, a
- * nomination, an entry. It opens over the current page from `?new=<type>`,
+ * nomination, an entry, a value, a budget line. It opens over the current page from `?new=<type>`,
  * so the New button, a link in Discord and `C` all open it, and the browser's
  * back button closes it. Picking another type swaps the form.
  */
@@ -121,6 +124,10 @@ export function Composer() {
         )}
         {type === "member" && <NominateForm />}
         {type === "entry" && <SubmitEntry key={quest} questId={quest} />}
+        {type === "value" && <ProposeClaimForm key="value" kind="value" />}
+        {type === "budget" && (
+          <ProposeClaimForm key="budget" kind="budgetLine" />
+        )}
       </DialogContent>
     </Dialog>
   );
