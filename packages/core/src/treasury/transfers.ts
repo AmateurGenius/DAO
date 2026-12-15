@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { usdValue } from "./holdings";
 import {
+  SAFES,
   safeAt,
   tokenAt,
   type Safe,
@@ -76,6 +77,10 @@ export interface Transfer {
   /** Exact, in token units ("1500.5"), never rounded. */
   amount: string;
   usd: number;
+  /** What the signers wrote on the Safe transaction, when they did (see `notes.ts`). */
+  note?: string;
+  /** Paid by a module of the Safe, not by a transaction its signers signed (see `streams.ts`). */
+  stream?: boolean;
 }
 
 /**
@@ -179,6 +184,37 @@ export function mergeTransfers(
   return [...byId.values()].sort(
     (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
   );
+}
+
+/**
+ * The transfers of one Safe, as it sees them, in the order given. A transfer
+ * between the two Safes is listed once, as the sender's: for the Safe that
+ * received it, it is turned around, coming in from the other Safe.
+ */
+export function transfersOf(
+  transfers: readonly Transfer[],
+  safe: SafeKey,
+): Transfer[] {
+  const own = SAFES.find((s) => s.key === safe);
+  return transfers.flatMap((transfer): Transfer[] => {
+    if (transfer.safe === safe) return [transfer];
+    const sender = SAFES.find((s) => s.key === transfer.safe);
+    if (
+      !transfer.internal ||
+      !own ||
+      !sender ||
+      transfer.counterparty.toLowerCase() !== own.address.toLowerCase()
+    )
+      return [];
+    return [
+      {
+        ...transfer,
+        safe,
+        direction: transfer.direction === "out" ? "in" : "out",
+        counterparty: sender.address,
+      },
+    ];
+  });
 }
 
 export interface MonthlyFlow {

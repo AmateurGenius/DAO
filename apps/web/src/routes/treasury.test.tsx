@@ -84,6 +84,7 @@ const TREASURY_DATA: Treasury = {
     },
   ],
   flows: [{ month: "2026-11", in: 0, out: 1500.5 }],
+  streams: [],
   transfersSince: null,
   errors: ["The ETH price could not be read, so ETH is counted at $0."],
 };
@@ -125,22 +126,25 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
 
     const treasury = screen.getByRole("region", { name: "Treasury" });
     expect(within(treasury).getByText("3 of 5 signers")).toBeTruthy();
-    const signers = within(treasury).getByRole("list", {
-      name: "Treasury signers",
-    });
-    expect(within(signers).getAllByRole("link")).toHaveLength(5);
+    // the rule is explained by Safe's own documentation
+    expect(
+      within(treasury)
+        .getByRole("link", { name: "What this means" })
+        .getAttribute("href"),
+    ).toBe("https://docs.safe.global/home/glossary#threshold");
   });
 
-  it("lists a Safe's holdings, zero balances left out", async () => {
+  it("lists a Safe's holdings, zero balances left out, and its total", async () => {
     renderTreasury();
-    const holdings = await screen.findByRole("table", {
-      name: "Treasury holdings",
-    });
-    const usdt = within(holdings).getByRole("row", { name: /USDT/ });
-    expect(within(usdt).getByText("16,990.00")).toBeTruthy();
-    expect(within(usdt).getByText("$16,990.00")).toBeTruthy();
-    expect(within(holdings).queryByRole("row", { name: /DAI/ })).toBeNull();
-    expect(within(holdings).queryByRole("row", { name: /ETH/ })).toBeNull();
+    const treasury = await screen.findByRole("region", { name: "Treasury" });
+    const holdings = within(treasury).getByLabelText("Treasury holdings");
+    // a stablecoin's amount is its value: one figure
+    expect(
+      within(holdings).getByText("USDT").nextElementSibling?.textContent,
+    ).toBe("16,990.00");
+    expect(within(holdings).queryByText("DAI")).toBeNull();
+    expect(within(holdings).queryByText("ETH")).toBeNull();
+    expect(within(treasury).getByText("$22,371.00")).toBeTruthy();
   });
 
   it("shows the totals held, in all and per Safe", async () => {
@@ -149,19 +153,28 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
     expect(total.nextElementSibling?.textContent).toBe("$24,318.40");
   });
 
-  it("tags a transfer between the Safes internal, and names the other Safe", async () => {
+  it("lists each Safe's transfers in its card: a refill leaves one and enters the other", async () => {
     renderTreasury();
-    const transfers = await screen.findByRole("table", {
-      name: "Recent transfers",
-    });
-    const refill = within(transfers).getByRole("row", { name: /Internal/ });
-    expect(within(refill).getByText("2026-11-02")).toBeTruthy();
-    expect(refill.textContent).toContain("−2,000.00 USDC");
+    const sent = within(
+      await screen.findByRole("table", { name: "Treasury transfers" }),
+    ).getByRole("row", { name: /Internal/ });
+    expect(within(sent).getByText("2026-11-02")).toBeTruthy();
+    expect(sent.textContent).toContain("−2,000.00 USDC");
+    expect(within(sent).getByRole("link", { name: "Operations" })).toBeTruthy();
+
+    const received = within(
+      screen.getByRole("table", { name: "Operations transfers" }),
+    ).getByRole("row", { name: /Internal/ });
+    expect(received.textContent).toContain("+2,000.00 USDC");
     expect(
-      within(refill).getByRole("link", { name: "Operations" }),
+      within(received).getByRole("link", { name: "Treasury" }),
     ).toBeTruthy();
 
-    const payout = within(transfers).getByRole("row", { name: /Out/ });
+    // a payment out is listed apart, under the streams
+    const payout = within(
+      screen.getByRole("table", { name: "Other payments" }),
+    ).getByRole("row", { name: /Out/ });
+    expect(within(payout).getByText("Operations")).toBeTruthy();
     const counterparty = within(payout).getByRole("link", {
       name: "0x2222…2222",
     });
@@ -172,7 +185,7 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
     expect(counterparty.getAttribute("rel")).toBe("noreferrer");
     expect(
       within(payout)
-        .getByRole("link", { name: "0x0000…0001" })
+        .getByRole("link", { name: "2026-11-03" })
         .getAttribute("href"),
     ).toBe(`https://etherscan.io/tx/${hash(1)}`);
   });
@@ -201,7 +214,7 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
       ],
     });
     const transfers = await screen.findByRole("table", {
-      name: "Recent transfers",
+      name: "Treasury transfers",
     });
     const legs = within(transfers).getAllByRole("row", { name: /Swap/ });
     expect(legs.map((leg) => leg.textContent)).toStrictEqual([
@@ -265,7 +278,7 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
     ).toBeTruthy();
   });
 
-  it("shows the 25 most recent transfers and says how many there are", async () => {
+  it("lists every payment, and says from when they are read", async () => {
     const many = Array.from({ length: 30 }, (_, i) => ({
       ...TREASURY_DATA.transfers[0],
       id: `payout-${i}`,
@@ -276,21 +289,23 @@ describe("Treasury: the DAO's two Safes, read from Ethereum", () => {
       transfers: many,
       transfersSince: "2026-08-14T09:30:00.000Z",
     });
-    const transfers = await screen.findByRole("table", {
-      name: "Recent transfers",
+    const payments = await screen.findByRole("table", {
+      name: "Other payments",
     });
-    // the header row, then one row per transfer shown
-    expect(within(transfers).getAllByRole("row")).toHaveLength(26);
+    // the header row, then one row per payment
+    expect(within(payments).getAllByRole("row")).toHaveLength(31);
     expect(
-      screen.getByText("Showing the 25 most recent of 30 transfers."),
+      within(payments).getByRole("columnheader", { name: "Receiver" }),
     ).toBeTruthy();
     expect(
-      screen.getByText("Transfers before 2026-08-14 are not read here."),
+      screen.getByText("Payments before 2026-08-14 are not read here."),
     ).toBeTruthy();
   });
 
   it("says so when there is no transfer to show", async () => {
     renderTreasury({ ...TREASURY_DATA, transfers: [] });
-    expect(await screen.findByText("No transfers to show.")).toBeTruthy();
+    // one line in each Safe's card
+    expect(await screen.findAllByText("No transfers to show.")).toHaveLength(2);
+    expect(screen.getByText("No payments to show.")).toBeTruthy();
   });
 });

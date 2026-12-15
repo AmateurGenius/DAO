@@ -61,11 +61,26 @@ const PAYOUT = row(3, OPERATIONS.address, CONTRIBUTOR, "1500000000");
 const json = (results: unknown[]) =>
   Response.json({ count: results.length, next: null, results });
 
+/** The signers' own transactions: they signed the refill and the payout, with no note. */
+const SIGNED = [REFILL, PAYOUT].map((transfer) => ({
+  transactionHash: transfer.transactionHash,
+  executionDate: transfer.executionDate,
+  origin: JSON.stringify({ url: "https://app.safe.global" }),
+}));
+
 /** The Safe Transaction Service, answering each Safe with its own transfers. */
 const serveTransfers = (url: string) =>
   Promise.resolve(
-    url.includes(OPERATIONS.address) ? json([PAYOUT, REFILL]) : json([REFILL]),
+    url.includes("multisig-transactions")
+      ? json(SIGNED)
+      : url.includes(OPERATIONS.address)
+        ? json([PAYOUT, REFILL])
+        : json([REFILL]),
   );
+
+/** How many times the transfers were asked for: the notes are read on their own clock. */
+const transferReads = () =>
+  fetchMock.mock.calls.filter(([url]) => url.includes("/transfers/")).length;
 
 /** The module with empty caches, as after a server start. */
 const freshGetTreasury = async () => {
@@ -130,24 +145,24 @@ describe("getTreasury: the DAO's two Safes, each part read on its own", () => {
     await getTreasury();
     await getTreasury();
     expect(multicall).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(transferReads()).toBe(2);
 
     vi.advanceTimersByTime(5 * 60_000 + 1);
     await getTreasury();
     expect(multicall).toHaveBeenCalledTimes(2);
     expect(getEthPrice).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(transferReads()).toBe(2);
 
-    vi.advanceTimersByTime(25 * 60_000);
+    vi.advanceTimersByTime(55 * 60_000);
     await getTreasury();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(transferReads()).toBe(4);
   });
 
   it("shares one read between visitors who arrive together", async () => {
     const getTreasury = await freshGetTreasury();
     await Promise.all([getTreasury(), getTreasury(), getTreasury()]);
     expect(multicall).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(transferReads()).toBe(2);
   });
 
   it("counts ETH at $0 and says so when the price cannot be read", async () => {
@@ -220,11 +235,67 @@ describe("getTreasury: the DAO's two Safes, each part read on its own", () => {
     expect(treasury.totalUsd).toBe(7328);
   });
 
+  it("puts the signers' note on a payment, and marks as a stream one they did not sign", async () => {
+    fetchMock.mockImplementation((url) =>
+      url.includes("multisig-transactions")
+        ? Promise.resolve(
+            json([
+              {
+                transactionHash: REFILL.transactionHash,
+                executionDate: REFILL.executionDate,
+                origin: JSON.stringify({ note: "Monthly refill" }),
+              },
+            ]),
+          )
+        : serveTransfers(url),
+    );
+    const getTreasury = await freshGetTreasury();
+    const treasury = await getTreasury();
+    expect(
+      treasury.transfers.map((t) => [t.direction, t.note, t.stream]),
+    ).toStrictEqual([
+      ["out", undefined, true],
+      ["out", "Monthly refill", undefined],
+    ]);
+    expect(treasury.streams.map((s) => [s.recipient, s.payments])).toEqual([
+      [CONTRIBUTOR, 1],
+    ]);
+  });
+
+  it("asks the Safe service one request at a time", async () => {
+    let open = 0;
+    let most = 0;
+    fetchMock.mockImplementation(async (url) => {
+      open += 1;
+      most = Math.max(most, open);
+      await Promise.resolve();
+      open -= 1;
+      return serveTransfers(url);
+    });
+    const getTreasury = await freshGetTreasury();
+    await getTreasury();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(most).toBe(1);
+  });
+
+  it("shows the transfers without notes or streams when the signers' transactions cannot be read", async () => {
+    fetchMock.mockImplementation((url) =>
+      url.includes("multisig-transactions")
+        ? Promise.resolve(new Response("Too many requests", { status: 429 }))
+        : serveTransfers(url),
+    );
+    const getTreasury = await freshGetTreasury();
+    const treasury = await getTreasury();
+    expect(treasury.errors).toStrictEqual([]);
+    expect(treasury.transfers).toHaveLength(2);
+    expect(treasury.streams).toStrictEqual([]);
+  });
+
   it("serves the last good transfers when a refresh fails, and waits before retrying", async () => {
     const getTreasury = await freshGetTreasury();
     await getTreasury();
 
-    vi.advanceTimersByTime(30 * 60_000 + 1);
+    vi.advanceTimersByTime(60 * 60_000 + 1);
     fetchMock.mockRejectedValue(new Error("network down"));
     const stale = await getTreasury();
     expect(stale.transfers).toHaveLength(2);
@@ -232,23 +303,23 @@ describe("getTreasury: the DAO's two Safes, each part read on its own", () => {
       "The Operations Safe’s recent transfers could not be refreshed, so they may be out of date.",
       "The Treasury Safe’s recent transfers could not be refreshed, so they may be out of date.",
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(transferReads()).toBe(4);
 
     // a visit right after does not ask the failing service again
     await getTreasury();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(transferReads()).toBe(4);
 
     vi.advanceTimersByTime(60_000 + 1);
     fetchMock.mockImplementation(serveTransfers);
     const fresh = await getTreasury();
     expect(fresh.errors).toStrictEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(transferReads()).toBe(6);
   });
 
   it("does not let an answer that is not a transfers page replace the last good one", async () => {
     const getTreasury = await freshGetTreasury();
     await getTreasury();
-    vi.advanceTimersByTime(30 * 60_000 + 1);
+    vi.advanceTimersByTime(60 * 60_000 + 1);
     fetchMock.mockImplementation(() =>
       Promise.resolve(Response.json({ detail: "Not found" })),
     );
@@ -257,7 +328,27 @@ describe("getTreasury: the DAO's two Safes, each part read on its own", () => {
     expect(treasury.errors).toHaveLength(2);
   });
 
-  it("says from when the transfers are whole when a Safe has older ones", async () => {
+  it("reads a Safe's whole history, one page after the other", async () => {
+    const OLDER = row(4, OPERATIONS.address, CONTRIBUTOR, "700000000");
+    fetchMock.mockImplementation((url) =>
+      url.includes("/transfers/") && url.includes(OPERATIONS.address)
+        ? Promise.resolve(
+            Response.json(
+              url.endsWith("&offset=100")
+                ? { next: null, results: [OLDER] }
+                : { next: `${url}&offset=100`, results: [PAYOUT, REFILL] },
+            ),
+          )
+        : serveTransfers(url),
+    );
+    const getTreasury = await freshGetTreasury();
+    const treasury = await getTreasury();
+    expect(treasury.transfers.map((t) => t.hash)).toContain(hash(4));
+    expect(treasury.transfersSince).toBeNull();
+    expect(transferReads()).toBe(3);
+  });
+
+  it("says from when the transfers are whole when the service has more than is read", async () => {
     fetchMock.mockImplementation((url) =>
       url.includes(OPERATIONS.address)
         ? Promise.resolve(

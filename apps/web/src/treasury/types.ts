@@ -1,5 +1,6 @@
 import type { Holding } from "@intuition-box/core/treasury/holdings";
 import type { SafeKey } from "@intuition-box/core/treasury/safes";
+import type { Stream } from "@intuition-box/core/treasury/streams";
 import type {
   MonthlyFlow,
   Transfer,
@@ -35,6 +36,8 @@ export interface Treasury {
   /** Both Safes' transfers, newest first, a transfer between them once. */
   transfers: Transfer[];
   flows: MonthlyFlow[];
+  /** The payments made little by little by a Safe's module, per recipient. */
+  streams: Stream[];
   /**
    * Only each Safe's latest 100 transfers are read, spam included. When that
    * cuts a Safe's history short, `transfers` and `flows` are whole only from

@@ -13,6 +13,15 @@ const usd = new Intl.NumberFormat("en-US", {
 
 export const formatUsd = (value: number) => usd.format(value);
 
+const wholeUsd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+/** "$3,000": for amounts agreed or averaged, where cents would be noise. */
+export const formatUsdWhole = (value: number) => wholeUsd.format(value);
+
 /** How many decimals of an amount are shown: cents for a stablecoin, more for ETH. */
 const SHOWN_DECIMALS: Record<TokenSymbol, number> = {
   ETH: 4,

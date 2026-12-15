@@ -95,7 +95,15 @@ export const safeAppUrl = (address: Address) =>
 export const explorerAddressUrl = (address: Address) =>
   `${EXPLORER}/address/${address}`;
 
+/** Safe's own explanation of a threshold: how many signers a transaction needs. */
+export const SAFE_THRESHOLD_DOCS =
+  "https://docs.safe.global/home/glossary#threshold";
+
 export const explorerTxUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;
+
+/** The Safe Transaction Service's executed transactions of one Safe, newest first: where the signers' notes are. */
+export const safeTransactionsUrl = (address: Address) =>
+  `https://api.safe.global/tx-service/eth/api/v1/safes/${address}/multisig-transactions/?limit=100&executed=true`;
 
 /** The Safe Transaction Service's transfers of one Safe, newest first. No key needed. */
 export const safeTransfersUrl = (address: Address) =>

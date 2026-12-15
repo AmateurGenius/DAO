@@ -1,12 +1,19 @@
 import { sumUsd, toHoldings } from "@intuition-box/core/treasury/holdings";
 import {
+  toSignedTransactions,
+  withNotes,
+  type SignedTransactions,
+} from "@intuition-box/core/treasury/notes";
+import {
   SAFES,
   TOKENS,
+  safeTransactionsUrl,
   safeTransfersUrl,
   type Safe,
   type SafeKey,
   type TokenSymbol,
 } from "@intuition-box/core/treasury/safes";
+import { toStreams, withStreams } from "@intuition-box/core/treasury/streams";
 import {
   coveredSince,
   mergeTransfers,
@@ -28,9 +35,13 @@ import type { Treasury, TreasurySafe } from "./types";
  */
 
 const CHAIN_TTL_MS = 5 * 60_000;
-// The service gives 5,000 keyless requests per 30 days: one read per Safe
-// every 30 minutes is 2,880, whatever the number of visitors.
-const TRANSFERS_TTL_MS = 30 * 60_000;
+// The service gives 5,000 keyless requests per 30 days. A Safe's whole list of
+// transfers is read every hour: three pages for the two Safes today, 2,160
+// requests, whatever the number of visitors. A page more is 720 more.
+const TRANSFERS_TTL_MS = 60 * 60_000;
+// The notes come from a second list, one more read per Safe: every hour, that
+// is 1,440 more.
+const NOTES_TTL_MS = 60 * 60_000;
 /** After a failed read, how long before asking again: a source that is down is not hammered. */
 const RETRY_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -172,18 +183,63 @@ async function readEthPrice(): Promise<number> {
 
 // ------------------------------------------------------------------ the transfers
 
-/** One Safe's latest transfers, as the service sends them: checked when used, since the ETH price changes. */
+let serviceLine: Promise<unknown> = Promise.resolve();
+
+/**
+ * One request to the Safe Transaction Service, after the one before it has
+ * answered: sent together, the page's four requests get "429 Too Many
+ * Requests" for half of them. Each request's timeout starts when it is sent.
+ */
+function askService(url: string): Promise<Response> {
+  const send = () =>
+    fetch(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  const answer = serviceLine.then(send, send);
+  serviceLine = answer.catch(() => {});
+  return answer;
+}
+
+/** The most pages of transfers read for one Safe: 1,000 transfers. Past that, the page says from when it is whole. */
+const MAX_TRANSFER_PAGES = 10;
+
+/**
+ * One Safe's transfers, as the service sends them, its pages put end to end:
+ * the whole history when it fits in `MAX_TRANSFER_PAGES`. Checked when used,
+ * since the ETH price changes.
+ */
 async function readTransfersPage(safe: Safe): Promise<unknown> {
-  const response = await fetch(safeTransfersUrl(safe.address), {
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  const first = safeTransfersUrl(safe.address);
+  const results: unknown[] = [];
+  let url: string | null = first;
+  for (let read = 0; url && read < MAX_TRANSFER_PAGES; read++) {
+    const response = await askService(url);
+    if (!response.ok)
+      throw new Error(
+        `The Safe Transaction Service answered ${response.status}`,
+      );
+    const page: unknown = await response.json();
+    // thrown here, a wrong answer is not remembered over the last good one
+    coveredSince(page);
+    const { results: rows, next } = page as {
+      results: unknown[];
+      next?: string | null;
+    };
+    results.push(...rows);
+    // only the service's own next page of this same list is followed
+    url = next?.startsWith(`${first}&offset=`) ? next : null;
+    if (!url) return { results, next: next ?? null };
+  }
+  return { results, next: url };
+}
+
+/** One Safe's executed transactions: the notes its signers wrote, and which transfers they signed. */
+async function readSigned(safe: Safe): Promise<SignedTransactions> {
+  const response = await askService(safeTransactionsUrl(safe.address));
   if (!response.ok)
     throw new Error(`The Safe Transaction Service answered ${response.status}`);
-  const page: unknown = await response.json();
-  // thrown here, a wrong answer is not remembered over the last good one
-  coveredSince(page);
-  return page;
+  return toSignedTransactions(await response.json());
 }
 
 // ------------------------------------------------------------------ the whole
@@ -191,6 +247,17 @@ async function readTransfersPage(safe: Safe): Promise<unknown> {
 export async function getTreasury(): Promise<Treasury> {
   const errors: string[] = [];
 
+  // the notes and the streams are a reading of the transfers: without them
+  // the page is whole, so a failed read is logged and says nothing to the visitor
+  const signedLists = Promise.all(
+    SAFES.map((safe) =>
+      remember(
+        `the ${safe.name} Safe's signed transactions`,
+        NOTES_TTL_MS,
+        () => readSigned(safe),
+      ),
+    ),
+  );
   const [price, chain, ...pages] = await Promise.all([
     remember("the ETH price", CHAIN_TTL_MS, readEthPrice),
     remember("the Safes on Ethereum", CHAIN_TTL_MS, readChain),
@@ -256,7 +323,14 @@ export async function getTreasury(): Promise<Treasury> {
       since: coveredSince(page.data),
     };
   });
-  const transfers = mergeTransfers(lists.map((list) => list.transfers));
+  const signed = await signedLists;
+  const notes = new Map(
+    signed.flatMap((list) => [...(list.data?.notes ?? [])]),
+  );
+  const transfers = withStreams(
+    withNotes(mergeTransfers(lists.map((list) => list.transfers)), notes),
+    Object.fromEntries(SAFES.map((safe, i) => [safe.key, signed[i].data])),
+  );
   // both lists are whole only from the later of the dates they go back to
   const transfersSince = lists.reduce<string | null>(
     (latest, { since }) =>
@@ -264,13 +338,15 @@ export async function getTreasury(): Promise<Treasury> {
     null,
   );
 
+  const readAt = new Date().toISOString();
   return {
-    readAt: new Date().toISOString(),
+    readAt,
     ethPrice,
     totalUsd: sumUsd(safes.map((safe) => ({ usd: safe.totalUsd }))),
     safes,
     transfers,
     flows: monthlyFlows(transfers),
+    streams: toStreams(transfers, { since: transfersSince, now: readAt }),
     transfersSince,
     errors,
   };
