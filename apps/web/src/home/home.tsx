@@ -1,220 +1,218 @@
-import { useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { Logomark } from "@intuition-box/ui/brand";
-import { Badge } from "@waveso/ui/badge";
-import { buttonVariants } from "@waveso/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@waveso/ui/card";
-import { Input } from "@waveso/ui/input";
+import {
+  MONTHLY_BUDGET_USD,
+  QUEST_BUDGET,
+} from "@intuition-box/core/dao/budget";
+import { NoValue } from "@intuition-box/ui/no-value";
 import { Skeleton } from "@waveso/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@waveso/ui/toggle-group";
+import {
+  ChartPie,
+  Gem,
+  Landmark,
+  LayoutGrid,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 
+import { byNetSupport, claimSupport } from "@/dao/claim-support";
+import { useDaoClaims } from "@/dao/dao-claims";
 import { OnboardingBanner } from "@/onboarding/onboarding-banner";
-import { QuestCard } from "@/quests/quest-card";
-import { useQuests, type Quest } from "@/quests/use-quests";
+import { useQuestMembers } from "@/quests/standings";
+import { useQuests } from "@/quests/use-quests";
 
-type Filter = "all" | Quest["status"];
+const usd = (amount: number) =>
+  `$${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "ongoing", label: "Live" },
-  { value: "upcoming", label: "Upcoming" },
-  { value: "past", label: "Ended" },
-  { value: "proposed", label: "Proposals" },
-];
+export interface HomeProps {
+  /** What the DAO's Safes hold, in USD; null when it could not be read. */
+  treasuryUsd: number | null;
+}
 
-const isFilter = (value: unknown): value is Filter =>
-  FILTERS.some((f) => f.value === value);
+/**
+ * The DAO's home: what members decide, one area per card, each with the one
+ * figure that says where it stands and a link to its page.
+ */
+export function Home({ treasuryUsd }: HomeProps) {
+  const { quests, isLoading: loadingQuests } = useQuests();
+  const { members, isLoading: loadingMembers } = useQuestMembers();
+  const values = useDaoClaims("value");
+  const lines = useDaoClaims("budgetLine");
 
-const HOW = [
-  {
-    title: "One quest a week",
-    body: "A new quest goes live every week, with $250 for three winners. Anyone in the Intuition.box community can take it on.",
-  },
-  {
-    title: "Submit and vote",
-    body: "Link your work before the week ends. Every entry is a claim on the Intuition graph, and members vote on the entries to pick the winners.",
-  },
-  {
-    title: "Propose the next one",
-    body: "The first two quests come from the team. From the third on, the community proposes the quests and votes on what runs next.",
-  },
-];
-
-export function Home() {
-  const [filter, setFilter] = useState<Filter>("all");
-  const [search, setSearch] = useState("");
-
-  const { quests, isLoading: isLoadingQuests, error } = useQuests();
-
-  const q = search.toLowerCase();
-  // Proposals live on their own page; the grid shows them only when asked.
-  const visible = quests.filter(
-    (quest) =>
-      (filter === "all"
-        ? quest.status !== "proposed"
-        : quest.status === filter) &&
-      (quest.title.toLowerCase().includes(q) ||
-        quest.description.toLowerCase().includes(q)),
-  );
-  const loading = isLoadingQuests;
+  const live = quests.find((quest) => quest.status === "ongoing");
+  const scheduled = quests.filter((quest) => quest.status !== "proposed");
+  const proposals = quests.length - scheduled.length;
+  const topValue = (values.data?.triples ?? [])
+    .map(claimSupport)
+    .sort(byNetSupport)[0];
+  const valueCount = values.data?.triples.length ?? 0;
+  const lineCount = lines.data?.triples.length ?? 0;
 
   return (
-    <div className="w-full pb-16">
-      <Hero />
+    <div className="w-full pb-8">
+      <header className="relative isolate">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-225 bg-hero-glow-mint mask-b-from-55%"
+        />
+        <div className="mx-auto max-w-3xl pt-4 text-center @3xl:pt-6">
+          <h1 className="ib-title pb-1 text-4xl leading-tight font-bold tracking-tight @3xl:text-5xl">
+            intuition.box DAO
+          </h1>
+          <p className="mx-auto mt-1 max-w-2xl leading-relaxed text-muted">
+            Members decide here: what intuition.box stands for, who its members
+            are, and where its budget goes. Every decision is a claim on the
+            Intuition graph, backed with a stake.
+          </p>
+        </div>
+      </header>
+
       <OnboardingBanner />
 
-      <section className="mt-12" aria-labelledby="quests-title">
-        <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-end @4xl:justify-between">
-          <h2
-            id="quests-title"
-            className="text-2xl font-semibold tracking-tight text-contrast"
+      <section className="mt-6" aria-labelledby="areas-title">
+        <h2
+          id="areas-title"
+          className="text-xl font-semibold tracking-tight text-contrast"
+        >
+          What members decide
+        </h2>
+        <ul className="mt-3 grid gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
+          <Area
+            to="/quests"
+            icon={LayoutGrid}
+            title="Quests"
+            // the one area with something running: it takes two columns, so five cards fill two rows
+            className="@4xl:col-span-2"
+            loading={loadingQuests}
+            figure={live ? "Live now" : scheduled.length.toString()}
+            label={
+              live
+                ? live.title
+                : scheduled.length === 1
+                  ? "quest so far"
+                  : "quests so far"
+            }
           >
-            Quests
-          </h2>
-          <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center">
-            <ToggleGroup
-              aria-label="Filter quests by status"
-              size="sm"
-              // five filters are wider than a phone: they wrap instead of overflowing
-              className="max-w-full flex-wrap"
-              value={[filter]}
-              // pressing the current filter again would leave none: it stays on
-              onValueChange={([next]) => {
-                if (isFilter(next)) setFilter(next);
-              }}
-            >
-              {FILTERS.map((f) => (
-                <ToggleGroupItem key={f.value} value={f.value}>
-                  {f.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <div className="@2xl:w-64">
-              <Input
-                type="search"
-                placeholder="Search quests…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Search quests"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-6">
-          {loading ? (
-            <div className="grid gap-5 @xl:grid-cols-2 @4xl:grid-cols-3">
-              {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-80 rounded-lg" />
-              ))}
-            </div>
-          ) : error ? (
-            <Empty
-              title="Quests couldn’t be loaded"
-              body="Check your connection and refresh the page."
-            />
-          ) : quests.length === 0 ? (
-            <Empty
-              title="The first quest is coming"
-              body="The first quest goes live in December. It will appear here as soon as it is scheduled."
-            />
-          ) : filter === "all" && visible.length === 0 && !search ? (
-            <Empty
-              title="No quest scheduled yet"
-              body="Proposals are open: vote for the one you want to see next."
-              action={{ to: "/proposals", label: "See the proposals" }}
-            />
-          ) : visible.length === 0 ? (
-            <Empty
-              title="No quest matches"
-              body="Try another filter or search term."
-            />
-          ) : (
-            <div className="grid gap-5 @xl:grid-cols-2 @4xl:grid-cols-3">
-              {visible.map((quest) => (
-                <Link
-                  key={quest.id}
-                  to={`/quests/${quest.id}/overview`}
-                  className="block rounded-lg focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden"
-                >
-                  <QuestCard quest={quest} />
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
+            One quest a week. Members’ votes pick the three winners, who share{" "}
+            {usd(QUEST_BUDGET.perQuestUsd)}.
+            {proposals > 0 &&
+              ` ${proposals} ${proposals === 1 ? "proposal is" : "proposals are"} open.`}
+          </Area>
+          <Area
+            to="/values"
+            icon={Gem}
+            title="Values"
+            loading={values.isLoading}
+            figure={valueCount.toString()}
+            label={
+              topValue
+                ? `proposed, “${topValue.name}” leads`
+                : valueCount === 1
+                  ? "value proposed"
+                  : "values proposed"
+            }
+          >
+            What intuition.box stands for. Anyone proposes a value, and stakes
+            FOR or AGAINST rank them.
+          </Area>
+          <Area
+            to="/members"
+            icon={Users}
+            title="Members"
+            loading={loadingMembers}
+            figure={members.length.toString()}
+            label={
+              members.length === 1 ? "approved member" : "approved members"
+            }
+          >
+            Who has a vote. Anyone nominates an account, and the community
+            signals who should be in.
+          </Area>
+          <Area
+            to="/treasury"
+            icon={Landmark}
+            title="Treasury"
+            figure={treasuryUsd === null ? <NoValue /> : usd(treasuryUsd)}
+            label={
+              treasuryUsd === null
+                ? "could not be read just now"
+                : "held in two Safes on Ethereum"
+            }
+          >
+            What the DAO holds, who signs its transfers, and every payment that
+            left.
+          </Area>
+          <Area
+            to="/budget"
+            icon={ChartPie}
+            title="Budget"
+            loading={lines.isLoading}
+            figure={usd(MONTHLY_BUDGET_USD)}
+            label={
+              lineCount > 0
+                ? `a month, ${lineCount} ${lineCount === 1 ? "line" : "lines"} proposed by members`
+                : "a month"
+            }
+          >
+            How the monthly funding is split today, and the lines members want
+            it spent on.
+          </Area>
+        </ul>
       </section>
     </div>
   );
 }
 
-function Hero() {
-  return (
-    <header className="relative isolate">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-225 bg-hero-glow-mint mask-b-from-55%"
-      />
-      <div className="mx-auto max-w-3xl pt-10 text-center md:pt-16">
-        <Logomark size={44} className="mx-auto text-contrast" />
-        <h1 className="mt-6 ib-title pb-2 text-5xl leading-tight font-bold tracking-tight md:text-6xl">
-          Intuition.box Quest
-        </h1>
-        <p className="mx-auto mt-3 max-w-xl text-lg leading-relaxed text-muted">
-          One quest every week, $250 for three winners. Take it on, and let the
-          community decide who wins.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          {/* links that look like buttons: Wave UI's Button would make them role="button" */}
-          <a href="#quests-title" className={buttonVariants({ size: "lg" })}>
-            See the quests
-          </a>
-        </div>
-      </div>
-
-      <ol className="mx-auto mt-10 grid max-w-4xl gap-4 @3xl:grid-cols-3">
-        {HOW.map((step, i) => (
-          <Card key={step.title} size="sm" render={<li />}>
-            <CardHeader>
-              <Badge>{i + 1}</Badge>
-              <CardTitle
-                render={({ children, ...props }) => (
-                  <h3 {...props}>{children}</h3>
-                )}
-              >
-                {step.title}
-              </CardTitle>
-              <CardDescription>{step.body}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </ol>
-    </header>
-  );
-}
-
-function Empty({
+/** One area members decide: its name, its figure, a sentence, the whole card a link. */
+function Area({
+  to,
+  icon: Icon,
   title,
-  body,
-  action,
+  figure,
+  label,
+  loading = false,
+  className = "",
+  children,
 }: {
+  to: string;
+  icon: LucideIcon;
   title: string;
-  body: string;
-  action?: { to: string; label: string };
+  figure: ReactNode;
+  label: string;
+  loading?: boolean;
+  className?: string;
+  children: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-edge px-6 py-14 text-center">
-      <p className="text-lg font-semibold text-contrast">{title}</p>
-      <p className="mt-1 text-sm text-muted">{body}</p>
-      {action && (
-        <Link
-          to={action.to}
-          className={buttonVariants({ variant: "outline", className: "mt-4" })}
-        >
-          {action.label}
-        </Link>
-      )}
-    </div>
+    <li className={`flex ${className}`}>
+      <Link
+        to={to}
+        className="group flex w-full flex-col rounded-lg border border-edge bg-surface p-4 transition-colors hover:border-primary/50 focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden"
+      >
+        {/* the way in sits on the title's line, so the card stays short */}
+        <span className="flex items-center gap-2 text-sm font-medium text-muted">
+          <Icon aria-hidden className="size-4" />
+          {title}
+          <span className="ml-auto text-primary group-hover:underline">
+            Open <span className="sr-only">{title.toLowerCase()}</span>
+            <span aria-hidden>→</span>
+          </span>
+        </span>
+        {loading ? (
+          <Skeleton className="mt-2 h-8 w-24 rounded-md" />
+        ) : (
+          <span className="mt-2 text-2xl font-semibold tracking-tight text-contrast tabular-nums">
+            {figure}
+          </span>
+        )}
+        <span className="line-clamp-2 min-h-5 text-sm text-muted">
+          {loading ? "" : label}
+        </span>
+        <span className="mt-2 text-sm leading-relaxed text-subtle">
+          {children}
+        </span>
+      </Link>
+    </li>
   );
 }

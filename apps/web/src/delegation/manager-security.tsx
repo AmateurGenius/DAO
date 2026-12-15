@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { DangerZone, ModalSection } from "@intuition-box/ui/modal-layout";
 import { Button } from "@waveso/ui/button";
 import { Checkbox } from "@waveso/ui/checkbox";
@@ -17,7 +18,6 @@ import { DEFAULT_FLOAT, fmtTrust, parseAmount } from "@/components/amount";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { StepMark } from "@/components/step-mark";
 import { useTxAction } from "@/components/use-tx-action";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 
 import { needsRecovery } from "./use-manager-security";
 import type {
@@ -353,7 +353,7 @@ function Recovery({
         <div className="w-44">
           <Field
             id="recovery-float"
-            label={`Gas for its key (${CURRENCY_SYMBOL})`}
+            label={`Gas for its key (${INTUITION.currencySymbol})`}
           >
             <Input
               id="recovery-float"

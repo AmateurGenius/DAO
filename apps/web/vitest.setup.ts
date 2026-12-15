@@ -24,6 +24,24 @@ if (typeof window !== "undefined" && !("PointerEvent" in window)) {
   });
 }
 
+// jsdom has no ResizeObserver, which Wave UI's table uses to tell whether it
+// scrolls: one that never reports a size stands in for it.
+if (typeof window !== "undefined" && !("ResizeObserver" in window)) {
+  class ResizeObserverStandIn {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(window, "ResizeObserver", {
+    value: ResizeObserverStandIn,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    value: ResizeObserverStandIn,
+    writable: true,
+  });
+}
+
 afterEach(() => {
   cleanup();
 });

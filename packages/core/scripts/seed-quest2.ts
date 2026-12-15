@@ -73,7 +73,7 @@ const GRAPHQL = NETWORK.graphqlUrl;
 const PIN_API = "https://pin.intuition.systems/v1/graphql";
 const PREFIX = process.env.OWS_PREFIX ?? "trust-testing-account";
 const VOTE = parseEther("0.01");
-const BRIEFS = "https://github.com/intuition-box/Quest";
+const BRIEFS = "https://github.com/intuition-box/quests";
 
 const abi = parseAbi([
   "function getAtomCost() view returns (uint256)",

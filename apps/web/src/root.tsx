@@ -9,6 +9,7 @@ import {
   ScrollRestoration,
 } from "react-router";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { Toaster } from "@waveso/ui/toast";
 import { parse } from "cookie";
 import { useAccount, useSwitchChain } from "wagmi";
@@ -16,9 +17,8 @@ import { useAccount, useSwitchChain } from "wagmi";
 import { ErrorPage } from "@/components/error-page";
 import { Providers } from "@/components/providers";
 import { RootLayout, SIDEBAR_COOKIE } from "@/components/root-layout";
-import { CURRENT_ENV } from "@/lib/constants";
 import { getEnv } from "@/lib/env.server";
-import { getChainEnvConfig } from "@/lib/environment";
+import { withRequestNetwork } from "@/lib/network.server";
 import { RenderedAt } from "@/lib/use-now";
 import { readWalletState } from "@/lib/wallet-state.server";
 
@@ -28,10 +28,11 @@ import "./globals.css";
 
 // GraphQL: Intuition V2 indexer, see packages/core/src/intuition (endpoint chosen by deploy env).
 
-const SITE_URL = "https://quest.dao.intuition.box";
-const TITLE = "Intuition.box Quest";
+// where the app is served: link previews and the canonical address point here
+const SITE_URL = "https://dao.intuition.box";
+const TITLE = "intuition.box DAO";
 const DESCRIPTION =
-  "One quest every week. Members take it on, and the community picks the winners and splits the reward, on the Intuition graph.";
+  "Members decide what intuition.box stands for, who its members are and where its budget goes, with claims and stakes on the Intuition graph.";
 const OG_IMAGE = `${SITE_URL}/og.png`;
 
 export const meta: Route.MetaFunction = ({ loaderData }) => {
@@ -79,6 +80,14 @@ export const links: Route.LinksFunction = () => [
     rel: "stylesheet",
     href: "https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600;700&display=swap",
   },
+];
+
+/**
+ * Every request runs on the network its visitor chose: loaders, actions and
+ * the server render read the same one the page will.
+ */
+export const middleware: Route.MiddlewareFunction[] = [
+  ({ request }, next) => withRequestNetwork(request, next),
 ];
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -140,10 +149,9 @@ function AppLayout({ sidebarOpen }: { sidebarOpen: boolean }) {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (chain?.id !== getChainEnvConfig(CURRENT_ENV).chainId && switchChain) {
-      switchChain({
-        chainId: getChainEnvConfig(CURRENT_ENV).chainId,
-      });
+    // the wallet follows the network the visitor chose
+    if (chain?.id !== INTUITION.chain.id && switchChain) {
+      switchChain({ chainId: INTUITION.chain.id });
     }
   }, [chain, switchChain]);
   // the documentation has its own layout (Fumadocs): the app's menu and page width step aside

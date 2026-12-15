@@ -31,6 +31,7 @@ import {
   type SaveStep,
   type SaveStepId,
 } from "@intuition-box/core/delegation/save-steps";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { AccountAvatar } from "@intuition-box/ui/account-avatar";
 import { NoValue } from "@intuition-box/ui/no-value";
 import { Button } from "@waveso/ui/button";
@@ -61,7 +62,6 @@ import { fmtTrust } from "@/components/amount";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
 import { useProtocolConfig } from "@/intuition/multivault";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 import { useReorder } from "@/lib/use-reorder";
 import { useAccountNames } from "@/members/use-account-names";
 import { DelegatesSkeleton } from "@/profile/profile-skeleton";
@@ -1001,7 +1001,7 @@ export function MyDelegates({
       <div className="w-48">
         <Field
           id="delegates-total"
-          label={`Total per quest (${CURRENCY_SYMBOL})`}
+          label={`Total per quest (${INTUITION.currencySymbol})`}
           hint="The most your delegates spend for you on one quest, all together."
         >
           <Input

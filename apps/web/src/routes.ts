@@ -6,12 +6,13 @@ import {
 } from "@react-router/dev/routes";
 
 export default [
-  index("routes/home.tsx"), // this week's quest and the past ones
+  index("routes/home.tsx"), // the DAO: what members decide, area by area
   route("login", "routes/login.tsx"), // connect a wallet
   route("docs/*", "routes/docs-page.tsx"), // the documentation, laid out by Fumadocs
   route("api/docs-search", "routes/resources/docs-search.ts"), // the documentation's search
 
   route("activity", "routes/activity.tsx"), // every quest's activity, live
+  route("budget", "routes/budget.tsx"), // the monthly budget, and the lines members back
   route("delegations", "routes/delegations.tsx"), // who lends their voice to whom
   route("members", "routes/members.tsx"), // the members, and nominating one
   route("onboarding", "routes/onboarding.tsx"), // get started: pick your delegates
@@ -19,10 +20,12 @@ export default [
   route("proposals", "routes/proposals.tsx"), // quests no admin has scheduled yet
   route("propose", "routes/propose.tsx"), // moved into the composer: on to /?new=quest
   route("schedule", "routes/schedule.tsx"), // admins: schedule a quest
+  route("treasury", "routes/treasury.tsx"), // the DAO's two Safes on Ethereum
+  route("values", "routes/values.tsx"), // the values members propose and back
   route("vote-list", "routes/vote-list.tsx"), // every claim, to vote on
 
   ...prefix("quests", [
-    index("routes/quest-list-redirect.ts"), // no quest named: back to the quests
+    index("routes/quests.tsx"), // this week's quest, the past ones and the proposals
     route(":id", "routes/quest-layout.tsx", [
       index("routes/quest-tab-redirect.ts"), // a quest opens on its overview
       route("overview", "routes/quest-overview.tsx"), // the brief, the entries, the standings

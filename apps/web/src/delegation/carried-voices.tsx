@@ -1,11 +1,11 @@
 import { percentOf, stakeOf } from "@intuition-box/core/delegation/vote";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { TripleWithPositions } from "@intuition-box/core/intuition/queries";
 import { formatEther, type Hex } from "viem";
 
 import { shortAddress } from "@/components/account";
 import { SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
-import { BLOCK_EXPLORER_URL, CURRENCY_SYMBOL } from "@/lib/constants";
 import { useQuestAtom } from "@/quests/use-quests";
 
 import {
@@ -17,7 +17,7 @@ import {
 const fmt = (wei: bigint) =>
   `${Number(formatEther(wei))
     .toFixed(4)
-    .replace(/\.?0+$/, "")} ${CURRENCY_SYMBOL}`;
+    .replace(/\.?0+$/, "")} ${INTUITION.currencySymbol}`;
 
 const utc = (seconds: bigint) =>
   new Date(Number(seconds) * 1000).toLocaleString(undefined, {
@@ -49,7 +49,7 @@ const reasonOf = (outcome: Extract<VoiceOutcome, { kind: "skipped" }>) =>
     <>
       Line under the{" "}
       <span className="font-mono tabular-nums">
-        {formatEther(outcome.minDeposit)} {CURRENCY_SYMBOL}
+        {formatEther(outcome.minDeposit)} {INTUITION.currencySymbol}
       </span>{" "}
       minimum deposit: raise the cap or change the split.
     </>
@@ -178,7 +178,7 @@ function CarriedVoicesView({
           <li key={v.hash} className="py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <a
-                href={`${BLOCK_EXPLORER_URL}/address/${v.owner}`}
+                href={`${INTUITION.explorerUrl}/address/${v.owner}`}
                 target="_blank"
                 rel="noreferrer"
                 className="font-mono text-sm text-contrast hover:underline focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
@@ -272,7 +272,7 @@ function CarriedVoicesView({
             ))}
             .{" "}
             <a
-              href={`${BLOCK_EXPLORER_URL}/tx/${lastCast.hash}`}
+              href={`${INTUITION.explorerUrl}/tx/${lastCast.hash}`}
               target="_blank"
               rel="noreferrer"
               className="underline hover:text-primary/80"

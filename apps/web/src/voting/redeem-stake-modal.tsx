@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@waveso/ui/button";
 import {
@@ -16,7 +17,6 @@ import { formatEther, type Hex } from "viem";
 import { parseAmount } from "@/components/amount";
 import { refreshAfterTx } from "@/intuition/indexer";
 import { useMultivault } from "@/intuition/multivault";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 
 interface RedeemStakeModalProps {
   isOpen: boolean;
@@ -38,7 +38,7 @@ export function RedeemStakeModal({
   maxStakeWei,
   userAddress,
   totalShares,
-  currency = CURRENCY_SYMBOL,
+  currency = INTUITION.currencySymbol,
 }: RedeemStakeModalProps) {
   // the amount as typed: parsed with parseEther, never through a float
   const [typed, setTyped] = useState(() => formatEther(maxStakeWei));

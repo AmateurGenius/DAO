@@ -85,6 +85,8 @@ Paths are relative to `apps/web`.
     <Folder name="activity" />
     <Folder name="docs" />
     <Folder name="home" />
+    <Folder name="dao" />
+    <Folder name="treasury" />
     <Folder name="intuition" />
     <Folder name="components" />
     <Folder name="lib" />
@@ -95,16 +97,16 @@ Paths are relative to `apps/web`.
   </Folder>
 </Files>
 
-| Path                                                                                                      | What belongs there                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes.ts`                                                                                               | Every URL, one line and a comment each.                                                                                                            |
-| `routes/`                                                                                                 | One thin module per page: its loader, action, meta and the page. `routes/resources/` holds the JSON endpoints, `routes/actions/` the form actions. |
-| `quests/`, `voting/`, `delegation/`, `members/`, `profile/`, `onboarding/`, `activity/`, `docs/`, `home/` | One folder per module, with its components, its hooks and its server code.                                                                         |
-| `intuition/`                                                                                              | The app's side of Intuition: the queries, the MultiVault hooks, the indexer client, pinning.                                                       |
-| `components/`                                                                                             | The shell (the sidebar, the wallet button, the error page), and the controls several modules share (the account picker, the forms).                |
-| `lib/`                                                                                                    | The app's plumbing: the session, the environment, wagmi, the logger, the constants.                                                                |
-| `test/`                                                                                                   | The module mocks that the hook tests share.                                                                                                        |
-| `root.tsx`, `globals.css`                                                                                 | The document around every page, and the stylesheet.                                                                                                |
+| Path                                                                                                                           | What belongs there                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes.ts`                                                                                                                    | Every URL, one line and a comment each.                                                                                                            |
+| `routes/`                                                                                                                      | One thin module per page: its loader, action, meta and the page. `routes/resources/` holds the JSON endpoints, `routes/actions/` the form actions. |
+| `quests/`, `voting/`, `delegation/`, `members/`, `profile/`, `onboarding/`, `activity/`, `docs/`, `home/`, `dao/`, `treasury/` | One folder per module, with its components, its hooks and its server code.                                                                         |
+| `intuition/`                                                                                                                   | The app's side of Intuition: the queries, the MultiVault hooks, the indexer client, pinning.                                                       |
+| `components/`                                                                                                                  | The shell (the sidebar, the wallet button, the error page), and the controls several modules share (the account picker, the forms).                |
+| `lib/`                                                                                                                         | The app's plumbing: the session, the environment, wagmi, the logger, the constants.                                                                |
+| `test/`                                                                                                                        | The module mocks that the hook tests share.                                                                                                        |
+| `root.tsx`, `globals.css`                                                                                                      | The document around every page, and the stylesheet.                                                                                                |
 
 ## Where a file goes
 

@@ -1,28 +1,11 @@
-import { INTUITION } from "@intuition-box/core/intuition/network";
-
-import { ChainEnv } from "./environment";
-
-export const CURRENT_ENV: ChainEnv =
-  (import.meta.env.VITE_DEPLOY_ENV as ChainEnv) || "development";
-
-/** Intuition L3 chain id: 13579 (testnet) in dev/staging, 1155 (mainnet) in prod. */
-export const DEFAULT_CHAIN_ID = INTUITION.chain.id.toString();
-
 export const DEFAULT_VERIFIER = function (): void {
   throw new Error("verify function must be implemented");
 };
 
-// MULTIVAULT CONTRACT ADDRESS (Intuition V2)
-export const MULTIVAULT_CONTRACT_ADDRESS = INTUITION.multivault;
-
-/** Native token symbol: tTRUST (testnet) / TRUST (mainnet). */
-export const CURRENCY_SYMBOL = INTUITION.currencySymbol;
-
+// The network's values (currency, explorer, MultiVault) are read from
+// `INTUITION` when used: the visitor chooses the network (spec/plan/network-switch.md).
 // NOTE: atom/triple costs, the bonding curve id and the minimum deposit are
 // read on-chain at runtime (see `useProtocolConfig()` in `@/intuition/multivault`).
-
-// BLOCK EXPLORER URLS
-export const BLOCK_EXPLORER_URL = INTUITION.explorerUrl;
 
 export const IPFS_GATEWAY_URL = "https://ipfs.io/ipfs";
 export const GET_VAULT_DETAILS_RESOURCE_ROUTE = "/resources/get-vault-details";

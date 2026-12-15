@@ -62,7 +62,7 @@ export function createWagmiConfig(walletConnectProjectId?: string): Config {
     : [injectedWallet, coinbaseWallet, rabbyWallet];
 
   const connectors = connectorsForWallets([{ groupName: "Wallets", wallets }], {
-    appName: "Intuition.box Quest",
+    appName: "intuition.box DAO",
     projectId: walletConnectProjectId || "intuition-box-quest-local",
   });
 

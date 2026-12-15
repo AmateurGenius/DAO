@@ -23,7 +23,7 @@ export function OnboardingBanner() {
   return (
     <aside
       aria-labelledby="onboarding-banner-title"
-      className="mx-auto mt-10 flex max-w-4xl flex-col gap-4 rounded-lg border border-primary/30 bg-primary/6 p-5 @xl:flex-row @xl:items-center"
+      className="mx-auto mt-5 flex max-w-4xl flex-col gap-4 rounded-lg border border-primary/30 bg-primary/6 p-4 @xl:flex-row @xl:items-center"
     >
       <div className="min-w-0 flex-1">
         <h2
@@ -37,7 +37,7 @@ export function OnboardingBanner() {
         <p className="mt-1 text-sm leading-relaxed text-muted">
           {started > 0
             ? "Set your budget and sign: they back your vote on every quest, and stand in for it when you don’t vote."
-            : "In Quest everyone names 5 to 10 delegates. They back your vote on every quest, and stand in for it when you don’t vote. Two minutes to see how it works."}
+            : "For the quests, everyone names 5 to 10 delegates. They back your vote on every quest, and stand in for it when you don’t vote. Two minutes to see how it works."}
         </p>
       </div>
       <Link

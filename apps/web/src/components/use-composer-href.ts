@@ -1,7 +1,7 @@
 import { useLocation } from "react-router";
 
 /** What the composer creates (spec/brainstorm/dao-and-content-types.md). */
-export type ComposerType = "quest" | "member" | "entry";
+export type ComposerType = "quest" | "member" | "entry" | "value" | "budget";
 
 /** The query that opens the composer, `?new=quest`, on any page. */
 export const COMPOSER_PARAM = "new";

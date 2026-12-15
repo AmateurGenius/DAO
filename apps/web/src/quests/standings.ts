@@ -44,11 +44,12 @@ type MembersData = {
 };
 
 const STANDINGS = /* GraphQL */ `
-  query QuestStandings($questId: String!, $members: [String!]!, $curveId: numeric!) {
-    triples(
-      where: { object_id: { _eq: $questId }, predicate: { label: { _eq: "${BEST_OF}" } } }
-      limit: 250
-    ) {
+  query ClaimStandings(
+    $where: triples_bool_exp!
+    $members: [String!]!
+    $curveId: numeric!
+  ) {
+    triples(where: $where, limit: 250) {
       term_id
       subject {
         term_id
@@ -64,11 +65,15 @@ const STANDINGS = /* GraphQL */ `
           current_share_price
         }
       }
-      positions(where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }) {
+      positions(
+        where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }
+      ) {
         account_id
         shares
       }
-      counter_positions(where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }) {
+      counter_positions(
+        where: { account_id: { _in: $members }, curve_id: { _eq: $curveId } }
+      ) {
         account_id
         shares
       }
@@ -112,7 +117,27 @@ export function useQuestMembers() {
   };
 }
 
+/** A quest's standings: the members' vote on its entries. */
 export function useQuestStandings(questId: string | undefined) {
+  return useClaimStandings(
+    ["quest-standings"],
+    questId
+      ? {
+          object_id: { _eq: questId },
+          predicate: { label: { _eq: BEST_OF } },
+        }
+      : undefined,
+  );
+}
+
+/**
+ * The members' vote on any list of claims, scored as a quest's entries are:
+ * `where` picks the claims, and nothing is read while it is undefined.
+ */
+export function useClaimStandings(
+  key: readonly unknown[],
+  where: Record<string, unknown> | undefined,
+) {
   const curveId = useCurveId();
   const {
     members,
@@ -122,12 +147,12 @@ export function useQuestStandings(questId: string | undefined) {
 
   const q = useIntuitionQuery<
     StandingsData,
-    { questId: string; members: string[]; curveId: string }
+    { where: Record<string, unknown>; members: string[]; curveId: string }
   >(
-    ["quest-standings"],
+    key,
     STANDINGS,
-    { questId: questId ?? "", members, curveId },
-    { enabled: !!questId && !loadingMembers, live: true },
+    { where: where ?? {}, members, curveId },
+    { enabled: !!where && !loadingMembers, live: true },
   );
 
   const { standings, totals } = scoreStandings(q.data?.triples ?? []);
@@ -139,7 +164,7 @@ export function useQuestStandings(questId: string | undefined) {
     members,
     /** members who voted on at least one entry of this quest */
     memberVoters: [...totals.values()].filter((v) => v > 0).length,
-    isLoading: loadingMembers || (!!questId && q.isLoading),
+    isLoading: loadingMembers || (!!where && q.isLoading),
     error: membersError || q.error,
   };
 }

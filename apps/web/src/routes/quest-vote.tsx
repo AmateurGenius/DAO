@@ -1,15 +1,8 @@
-import { useId, useMemo } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useMemo } from "react";
+import { Link, useParams } from "react-router";
 
 import { sharesOf } from "@intuition-box/core/intuition/queries";
 import { wholePercents } from "@intuition-box/core/quests/score-standings";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@waveso/ui/select";
 
 import { CarriedVoices } from "@/delegation/carried-voices";
 import { getUser } from "@/lib/auth.server";
@@ -20,7 +13,10 @@ import { useMemberNames } from "@/quests/use-member-names";
 import { useQuestOutcome } from "@/quests/use-quest-outcome";
 import { useQuestTriples } from "@/quests/use-quest-triples";
 import { questSchedule, useQuestAtom } from "@/quests/use-quests";
-import { StakeDistribution, type RowStats } from "@/voting/stake-distribution";
+import { PerspectiveSelect } from "@/voting/perspective";
+import { globalRanking, membersRanking, MINE } from "@/voting/ranking";
+import { StakeDistribution } from "@/voting/stake-distribution";
+import { usePerspective } from "@/voting/use-perspective";
 
 import type { Route } from "./+types/quest-vote";
 
@@ -30,23 +26,9 @@ export async function loader({ request }: Route.LoaderArgs) {
   return { userAddress: user?.wallet?.address ?? undefined };
 }
 
-type Perspective = "global" | "members" | "mine";
-
-const PERSPECTIVES: { value: Perspective; label: string }[] = [
-  { value: "global", label: "Global" },
-  { value: "members", label: "Intuition.box members" },
-  { value: "mine", label: "My current vote" },
-];
-
-const isPerspective = (value: unknown): value is Perspective =>
-  PERSPECTIVES.some((p) => p.value === value);
-
 const PLACES = ["1st", "2nd", "3rd"];
 const fmtAmount = (n: number) =>
   n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-
-/** Percentages with 2 decimals, rounded toward 0 so the total never exceeds 100. */
-const pct = (x: number) => Math.trunc(x * 10000) / 100;
 
 export default function VotePage({ loaderData }: Route.ComponentProps) {
   const { userAddress } = loaderData;
@@ -77,104 +59,35 @@ export default function VotePage({ loaderData }: Route.ComponentProps) {
     ]),
   );
   const { authenticated } = useAuth();
-  const perspectiveLabel = useId();
-  // your own vote is a perspective once a wallet is connected
-  const perspectives = authenticated
-    ? PERSPECTIVES
-    : PERSPECTIVES.filter((p) => p.value !== "mine");
   const hasVoted = (triplesData?.triples ?? []).some(
     (t) => sharesOf(t.positions) > 0n || sharesOf(t.counter_positions) > 0n,
   );
-
-  // Perspective lives in the URL (?view=members) so it can be linked to.
-  const [params, setParams] = useSearchParams();
   // Default: everyone's votes; someone who already voted starts from their own.
-  const view = params.get("view");
-  const perspective: Perspective =
-    view === "members" ||
-    view === "global" ||
-    (view === "mine" && authenticated)
-      ? (view as Perspective)
-      : closed
-        ? "members" // the ranking that decided the reward
-        : authenticated && hasVoted
-          ? "mine"
-          : "global";
-  const setPerspective = (p: Perspective) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("view", p);
-        return next;
-      },
-      { replace: true, preventScrollReset: true },
-    );
+  const { perspective, perspectives, setPerspective } = usePerspective({
+    hasVoted,
+    // an ended quest opens on the ranking that decided the reward
+    fallback: closed ? "members" : undefined,
+  });
 
-  const ranking = useMemo(() => {
-    const triples = triplesData?.triples ?? [];
-    if (perspective === "members") {
-      const stats = new Map<string, RowStats>(
-        members.standings.map((s) => [
-          s.tripleId,
-          {
-            tvlFor: s.memberFor,
-            tvlAgainst: s.memberAgainst,
-            numFor: s.membersFor,
-            numAgainst: s.membersAgainst,
-          },
-        ]),
-      );
-      const voters = members.memberVoters;
-      const preset =
-        members.isLoading || !voters
-          ? undefined
-          : Object.fromEntries(
-              members.standings
-                .filter((s) => s.net !== 0)
-                .map((s) => [s.tripleId, pct(s.net / voters)]),
-            );
-      return {
-        key: "members",
-        order: members.standings.map((s) => s.tripleId),
-        stats,
-        preset,
-      };
-    }
-    if (perspective === "mine") return { key: "mine", order: [] };
-    // Global: everyone's net stake, FOR minus AGAINST
-    const net = (t: (typeof triples)[number]) =>
-      BigInt(t.term?.vaults[0]?.total_assets ?? "0") -
-      BigInt(t.counter_term?.vaults[0]?.total_assets ?? "0");
-    const order = [...triples]
-      .sort((a, b) => (net(b) > net(a) ? 1 : net(b) < net(a) ? -1 : 0))
-      .map((t) => t.term_id);
-    // everyone's stakes as a share of all the stake on this quest
-    const all = triples.reduce(
-      (sum, t) =>
-        sum +
-        BigInt(t.term?.vaults[0]?.total_assets ?? "0") +
-        BigInt(t.counter_term?.vaults[0]?.total_assets ?? "0"),
-      0n,
-    );
-    const preset =
-      all > 0n
-        ? Object.fromEntries(
-            triples
-              .filter((t) => net(t) !== 0n)
-              .map((t) => [
-                t.term_id,
-                pct(Number((net(t) * 1_000_000n) / all) / 1_000_000),
-              ]),
-          )
-        : {};
-    return { key: "global", order, preset };
-  }, [
-    perspective,
-    triplesData,
-    members.standings,
-    members.memberVoters,
-    members.isLoading,
-  ]);
+  const ranking = useMemo(
+    () =>
+      perspective === "members"
+        ? membersRanking({
+            standings: members.standings,
+            memberVoters: members.memberVoters,
+            isLoading: members.isLoading,
+          })
+        : perspective === "mine"
+          ? MINE
+          : globalRanking(triplesData?.triples ?? []),
+    [
+      perspective,
+      triplesData,
+      members.standings,
+      members.memberVoters,
+      members.isLoading,
+    ],
+  );
 
   if (loading) {
     return <div className="p-4">Loading entries…</div>;
@@ -273,27 +186,11 @@ export default function VotePage({ loaderData }: Route.ComponentProps) {
             </>
           )}
         </p>
-        <div className="flex shrink-0 items-center gap-2 text-sm text-muted">
-          <span id={perspectiveLabel}>Perspective</span>
-          <Select
-            items={perspectives}
-            value={perspective}
-            onValueChange={(next) => {
-              if (isPerspective(next)) setPerspective(next);
-            }}
-          >
-            <SelectTrigger size="sm" aria-labelledby={perspectiveLabel}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {perspectives.map((p) => (
-                <SelectItem key={p.value} value={p.value}>
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <PerspectiveSelect
+          perspective={perspective}
+          perspectives={perspectives}
+          onChange={setPerspective}
+        />
       </div>
       <StakeDistribution
         questId={id}

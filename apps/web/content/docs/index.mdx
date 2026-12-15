@@ -1,16 +1,33 @@
 ---
-title: Quest documentation
-description: One week, one quest, and a reward the Intuition.box members share out by voting on the Intuition graph.
+title: DAO documentation
+description: The intuition.box DAO's app, where members decide the quests, the values, the members and the budget, on the Intuition graph.
 ---
 
 <Facts>
-  <Fact value="1" label="quest a week" />
-  <Fact value="3" label="winners share the reward" />
-  <Fact value="Anyone" label="can submit an entry and vote" />
-  <Fact value="Members" label="pick the winners with their votes" />
+  <Fact value="5" label="areas members decide or follow" />
+  <Fact value="1" label="quest a week, the first initiative" />
+  <Fact value="$10,000" label="monthly budget shown, with how it is split" />
+  <Fact value="2" label="Safe accounts on Ethereum hold the funds" />
 </Facts>
 
-A member who does not vote on a quest is not silent: the delegates it chose vote for it, within the limits it set.
+This is the documentation of intuition.box DAO, the DAO's app. Members decide there what intuition.box stands for, who its members are and where its budget goes. Every decision is a claim on the Intuition graph, backed with a stake of TRUST.
+
+## What members decide
+
+| Area     | What happens there                                                                                              | Guide                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Quests   | One quest a week. Anyone submits an entry and votes, and the members' votes pick the three winners.             | [How a week runs](/docs/guide/a-week)                   |
+| Values   | Anyone proposes a value, and stakes FOR or AGAINST rank them.                                                   | [Values](/docs/guide/values)                            |
+| Members  | Anyone nominates an account, and the community signals who should be a member.                                  | [Members, participants and admins](/docs/guide/members) |
+| Budget   | How the monthly funding is split today, what moved each month, and the budget lines members ask for.            | [Budget](/docs/guide/budget)                            |
+| Treasury | The DAO's two Safe accounts on Ethereum: what they hold, who signs their transfers, and their recent transfers. | [Treasury](/docs/guide/treasury)                        |
+
+Quests are the first initiative, and the one with the most rules: a member who does not vote on a quest is not silent, because the delegates it chose vote for it, within the limits it set.
+
+<Callout type="info">
+  Delegation covers quest votes only. A delegate cannot stake on a value or a
+  budget line for you.
+</Callout>
 
 ## Where to start
 
@@ -18,17 +35,17 @@ A member who does not vote on a quest is not silent: the delegates it chose vote
   <Card
     title="Why this experiment"
     href="/docs/why"
-    description="What Intuition.box is testing with Quest, and where it leads."
+    description="What Intuition.box is testing with quests, and where it leads."
   />
   <Card
-    title="Using Quest"
+    title="Using the app"
     href="/docs/guide"
-    description="What a quest is, how a week runs, how to vote, submit or propose, and how winners are decided."
+    description="The areas of the app, how a quest week runs, how to vote, submit or propose, and how to propose a value or a budget line."
   />
   <Card
     title="Delegation"
     href="/docs/delegation"
-    description="Liquid voting: delegates, shares and budget, what delegates can and cannot do, taking a voice back."
+    description="Liquid voting on quests: delegates, shares and budget, what delegates can and cannot do, taking a voice back."
   />
   <Card
     title="How it works"
@@ -47,14 +64,14 @@ A member who does not vote on a quest is not silent: the delegates it chose vote
 <Steps>
 <Step>
 
-### What Quest is
+### What the app is
 
 [Read the overview](/docs/guide).
 
 </Step>
 <Step>
 
-### How a week runs
+### How a quest week runs
 
 [See the seven days](/docs/guide/a-week).
 
@@ -67,3 +84,5 @@ A member who does not vote on a quest is not silent: the delegates it chose vote
 
 </Step>
 </Steps>
+
+Sources: `spec/plan/dao-app.md`, `apps/web/src/home/home.tsx`, `apps/web/src/components/root-layout.tsx`.

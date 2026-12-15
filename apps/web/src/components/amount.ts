@@ -1,12 +1,11 @@
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { formatEther, parseEther } from "viem";
-
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 
 /** An amount of TRUST as the delegation screens show it: up to 4 decimals, with the symbol. */
 export const fmtTrust = (wei: bigint) =>
   `${Number(formatEther(wei))
     .toFixed(4)
-    .replace(/\.?0+$/, "")} ${CURRENCY_SYMBOL}`;
+    .replace(/\.?0+$/, "")} ${INTUITION.currencySymbol}`;
 
 /** The key's gas, at setup, at a top-up and at a recovery: 1 TRUST lasts a long time on this chain (ADRs 0070, 0072); the user may change it. */
 export const DEFAULT_FLOAT = "1";
@@ -22,7 +21,7 @@ export function parseAmount(value: string): { wei: bigint; problem: string } {
   } catch {
     return {
       wei: 0n,
-      problem: `Enter a number of ${CURRENCY_SYMBOL}, such as 1 or 0.5.`,
+      problem: `Enter a number of ${INTUITION.currencySymbol}, such as 1 or 0.5.`,
     };
   }
 }

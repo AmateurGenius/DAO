@@ -1,0 +1,66 @@
+---
+title: Treasury
+description: The DAO's two Safe accounts on Ethereum, what the Treasury page shows of them, and what it leaves out.
+---
+
+The DAO's funds sit in two Safe accounts on Ethereum mainnet, and a transfer out of either needs several signers. The **Treasury** page reads both from the chain. It is a page to read: nothing is voted or signed there.
+
+## The two Safes
+
+| Safe       | What it is for                                       | Signers needed | Address                                      |
+| ---------- | ---------------------------------------------------- | -------------- | -------------------------------------------- |
+| Operations | Pays contributors, missions and rewards.             | 2 of 4         | `0x39d84e41EAc6F94709d3715fe5E367F4e6B83f80` |
+| Treasury   | Receives the monthly funding and refills Operations. | 3 of 5         | `0x8A22B3a864A382Bf6296c92766ed890A7C877C46` |
+
+The signers and the number needed can change on-chain. The page reads them from Ethereum each time, so trust the page over this table.
+
+## What the page shows
+
+| Part             | What it shows                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| "Read on"        | The day and minute, in UTC, the figures were put together.                                                                               |
+| Three figures    | "Total held", then what each Safe holds, in dollars.                                                                                     |
+| A card per Safe  | Its role, its address, a link "Open in the Safe app", its signers under a heading such as "2 of 4 signers", and its "Holdings".          |
+| Recent transfers | The 25 most recent transfers of both Safes, newest first. When there are more, a line under the table says how many the page leaves out. |
+
+Signers are shown as addresses, with no names. Every address links to its page on Etherscan, and every transfer to its transaction.
+
+### Holdings
+
+A table of each token the Safe holds, with its amount, its value in dollars and a total.
+
+- Only ETH, USDC, USDT and DAI are counted.
+- A stablecoin counts for $1. ETH counts at its current price in dollars.
+- Any other token in a Safe is not shown and not counted.
+
+### Recent transfers
+
+| Column       | Meaning                                                 |
+| ------------ | ------------------------------------------------------- |
+| Date (UTC)   | The day the transaction was executed.                   |
+| Safe         | Operations or Treasury.                                 |
+| Direction    | "In", "Out" or "Internal".                              |
+| Amount       | The amount and the token, with a plus or a minus sign.  |
+| Counterparty | The other address. The other Safe is shown by its name. |
+| Transaction  | A link to the transaction on Etherscan.                 |
+
+"Internal" is a transfer between the two Safes, such as a refill of Operations. It is shown once, on the sending Safe's row, and counts as neither money in nor money out.
+
+## What the page leaves out
+
+<Callout type="warn">
+  Transfers worth less than $1 and transfers of any token other than ETH, USDC,
+  USDT and DAI are hidden. Attackers send dust and fake tokens to the Safes from
+  look-alike addresses, hoping someone copies the wrong address from the
+  history. A token counts by its contract address, never by the name it claims.
+</Callout>
+
+- **Older transfers.** Only each Safe's latest transfers are read. When that cuts the history short, the page says "Transfers before" a date "are not read here".
+- **Fresh figures.** The server keeps the balances, the signers and the ETH price for five minutes, and the transfers for 30 minutes. "Read on" gives the time.
+- **What could not be read.** When a balance, a signer list, the ETH price or a Safe's transfers cannot be read, a notice "Some of this page could not be read" says which. Without an ETH price, ETH is counted at $0.
+
+## What members decide about it
+
+Nothing on this page. Transfers are signed by the Safes' signers. Members signal how the monthly funding should be split on the [Budget](/docs/guide/budget) page, and that signal moves no money.
+
+Sources: `spec/plan/dao-app.md` (D11), `apps/web/src/routes/treasury.tsx`, `apps/web/src/treasury/safe-card.tsx`, `apps/web/src/treasury/transfers-table.tsx`, `apps/web/src/treasury/treasury.server.ts`, `apps/web/src/treasury/format.ts`, `packages/core/src/treasury/safes.ts`, `packages/core/src/treasury/holdings.ts`, `packages/core/src/treasury/transfers.ts`.
