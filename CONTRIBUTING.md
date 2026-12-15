@@ -36,8 +36,9 @@ approaches on that code are welcome and count like any other contribution. Fresh
 2. Use the glossary's words: [`spec/CONTEXT.md`](spec/CONTEXT.md).
 3. Look at [`spec/README.md`](spec/README.md) for the plans, brainstorms and ADRs, so you build on
    what is decided rather than against it.
-4. Say what you are taking: comment on the issue, or open one first. Two people on the same thing
-   is wasted work.
+4. Say what you are taking: comment on the issue, or open one first. Someone else may still try
+   another approach to the same thing, and that is welcome: say so on the issue, so everyone can
+   compare.
 
 To run the app locally, follow [Run locally](README.md#run-locally) in the README.
 
