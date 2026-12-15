@@ -5,7 +5,6 @@ import {
   MONTHLY_BUDGET_USD,
   QUEST_BUDGET,
 } from "@intuition-box/core/dao/budget";
-import { Logomark } from "@intuition-box/ui/brand";
 import { NoValue } from "@intuition-box/ui/no-value";
 import { Skeleton } from "@waveso/ui/skeleton";
 import {
@@ -51,18 +50,17 @@ export function Home({ treasuryUsd }: HomeProps) {
   const lineCount = lines.data?.triples.length ?? 0;
 
   return (
-    <div className="w-full pb-16">
+    <div className="w-full pb-8">
       <header className="relative isolate">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 -top-24 -z-10 h-225 bg-hero-glow-mint mask-b-from-55%"
         />
-        <div className="mx-auto max-w-3xl pt-10 text-center @3xl:pt-16">
-          <Logomark size={44} className="mx-auto text-contrast" />
-          <h1 className="mt-6 ib-title pb-2 text-5xl leading-tight font-bold tracking-tight @3xl:text-6xl">
+        <div className="mx-auto max-w-3xl pt-4 text-center @3xl:pt-6">
+          <h1 className="ib-title pb-1 text-4xl leading-tight font-bold tracking-tight @3xl:text-5xl">
             intuition.box DAO
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-lg leading-relaxed text-muted">
+          <p className="mx-auto mt-1 max-w-2xl leading-relaxed text-muted">
             Members decide here: what intuition.box stands for, who its members
             are, and where its budget goes. Every decision is a claim on the
             Intuition graph, backed with a stake.
@@ -72,14 +70,14 @@ export function Home({ treasuryUsd }: HomeProps) {
 
       <OnboardingBanner />
 
-      <section className="mt-12" aria-labelledby="areas-title">
+      <section className="mt-6" aria-labelledby="areas-title">
         <h2
           id="areas-title"
-          className="text-2xl font-semibold tracking-tight text-contrast"
+          className="text-xl font-semibold tracking-tight text-contrast"
         >
           What members decide
         </h2>
-        <ul className="mt-6 grid gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
+        <ul className="mt-3 grid gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
           <Area
             to="/quests"
             icon={LayoutGrid}
@@ -132,6 +130,20 @@ export function Home({ treasuryUsd }: HomeProps) {
             signals who should be in.
           </Area>
           <Area
+            to="/treasury"
+            icon={Landmark}
+            title="Treasury"
+            figure={treasuryUsd === null ? <NoValue /> : usd(treasuryUsd)}
+            label={
+              treasuryUsd === null
+                ? "could not be read just now"
+                : "held in two Safes on Ethereum"
+            }
+          >
+            What the DAO holds, who signs its transfers, and every payment that
+            left.
+          </Area>
+          <Area
             to="/budget"
             icon={ChartPie}
             title="Budget"
@@ -145,20 +157,6 @@ export function Home({ treasuryUsd }: HomeProps) {
           >
             How the monthly funding is split today, and the lines members want
             it spent on.
-          </Area>
-          <Area
-            to="/treasury"
-            icon={Landmark}
-            title="Treasury"
-            figure={treasuryUsd === null ? <NoValue /> : usd(treasuryUsd)}
-            label={
-              treasuryUsd === null
-                ? "could not be read just now"
-                : "held in two Safes on Ethereum"
-            }
-          >
-            What the DAO holds, who signs its transfers, and every payment that
-            left.
           </Area>
         </ul>
       </section>
@@ -190,27 +188,29 @@ function Area({
     <li className={`flex ${className}`}>
       <Link
         to={to}
-        className="group flex w-full flex-col rounded-lg border border-edge bg-surface p-5 transition-colors hover:border-primary/50 focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden"
+        className="group flex w-full flex-col rounded-lg border border-edge bg-surface p-4 transition-colors hover:border-primary/50 focus-visible:ring-3 focus-visible:ring-focus/50 focus-visible:outline-hidden"
       >
+        {/* the way in sits on the title's line, so the card stays short */}
         <span className="flex items-center gap-2 text-sm font-medium text-muted">
           <Icon aria-hidden className="size-4" />
           {title}
+          <span className="ml-auto text-primary group-hover:underline">
+            Open <span className="sr-only">{title.toLowerCase()}</span>
+            <span aria-hidden>→</span>
+          </span>
         </span>
         {loading ? (
-          <Skeleton className="mt-3 h-9 w-24 rounded-md" />
+          <Skeleton className="mt-2 h-8 w-24 rounded-md" />
         ) : (
-          <span className="mt-3 text-3xl font-semibold tracking-tight text-contrast tabular-nums">
+          <span className="mt-2 text-2xl font-semibold tracking-tight text-contrast tabular-nums">
             {figure}
           </span>
         )}
-        <span className="mt-1 line-clamp-2 min-h-5 text-sm text-muted">
+        <span className="line-clamp-2 min-h-5 text-sm text-muted">
           {loading ? "" : label}
         </span>
-        <span className="mt-4 text-sm leading-relaxed text-muted">
+        <span className="mt-2 text-sm leading-relaxed text-subtle">
           {children}
-        </span>
-        <span className="mt-4 text-sm font-medium text-primary group-hover:underline">
-          Open {title.toLowerCase()} <span aria-hidden>→</span>
         </span>
       </Link>
     </li>

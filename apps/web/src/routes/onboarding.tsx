@@ -12,8 +12,9 @@ const STEPS = [
 ] as const;
 
 /**
- * The onboarding (spec/brainstorm/onboarding.md, ADR 0034): what liquid
- * voting is and how Quest runs it, then the choice of delegates. Readable
+ * The onboarding (spec/brainstorm/onboarding.md, ADR 0034): what the DAO's
+ * members decide, how voting falls short today, what liquid voting is and how
+ * the quests run it, then the choice of delegates. Readable
  * without a wallet: nothing is signed before the budget step, which is the
  * profile page's setup, opened with the chosen set.
  */
