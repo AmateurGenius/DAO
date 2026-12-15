@@ -39,11 +39,9 @@ COPY apps/web apps/web
 # Client-side values, baked into the browser bundle at build time.
 # In Coolify, set them as environment variables with "Build Variable" on.
 # Anything here is public: never pass a secret as a VITE_ variable.
-ARG VITE_DEPLOY_ENV
 ARG VITE_IPFS_GATEWAY
 ARG VITE_QUEST_ADMINS
-ENV VITE_DEPLOY_ENV=${VITE_DEPLOY_ENV} \
-    VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
+ENV VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
     VITE_QUEST_ADMINS=${VITE_QUEST_ADMINS} \
     NODE_ENV=production
 

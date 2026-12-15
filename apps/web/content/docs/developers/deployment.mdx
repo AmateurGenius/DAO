@@ -91,7 +91,6 @@ This is the part that goes wrong most often.
 <Compare>
 <Side title="Build time: the VITE_ ones" tone="warn">
 
-- `VITE_DEPLOY_ENV`
 - `VITE_IPFS_GATEWAY`
 - `VITE_QUEST_ADMINS`
 
@@ -112,10 +111,10 @@ The server reads them when the container starts, and refuses to start on a malfo
 
 The build stage also sets `NODE_ENV=production`. The full list is in [Environment variables](/docs/developers/environment).
 
-<Callout type="warn">
-  `VITE_DEPLOY_ENV` picks the network at build time, for the browser and the
-  server alike: `production` means Intuition mainnet, any other value means
-  testnet. Changing the network needs a new build.
+<Callout type="info">
+  One build serves both Intuition networks: each visitor chooses testnet (the
+  default) or mainnet in the top bar. The choice is kept in the
+  `intuition-network` cookie, and the server follows it on every request.
 </Callout>
 
 ## Coolify settings
@@ -137,7 +136,7 @@ The build stage also sets `NODE_ENV=production`. The full list is in [Environmen
 
 ## Reading Ethereum for the treasury
 
-The DAO's funds are in two Safe accounts on Ethereum mainnet, so the server reads Ethereum for three pages: the home page (the treasury's total), the budget (what moved each month) and the treasury. This is separate from the Intuition network that `VITE_DEPLOY_ENV` picks.
+The DAO's funds are in two Safe accounts on Ethereum mainnet, so the server reads Ethereum for three pages: the home page (the treasury's total), the budget (what moved each month) and the treasury. This is separate from the Intuition network the visitor chooses.
 
 | What is read                                    | From                                               | Kept in the server's memory |
 | ----------------------------------------------- | -------------------------------------------------- | --------------------------- |
@@ -201,7 +200,7 @@ With a little TRUST. Under 0.05 it refuses, and the app falls back to the owner'
 
 The delegation features need a manifest for the chain in `packages/core/deployments`. Only `13579.json` (testnet) exists today.
 
-A build with `VITE_DEPLOY_ENV=production` runs on mainnet:
+A visitor who chooses mainnet gets:
 
 <Compare>
 <Side title="Works on mainnet" tone="good">

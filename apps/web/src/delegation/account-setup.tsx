@@ -7,7 +7,6 @@ import { DEFAULT_FLOAT, parseAmount } from "@/components/amount";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { StepMark, type StepState } from "@/components/step-mark";
 import { useTxAction } from "@/components/use-tx-action";
-import { BLOCK_EXPLORER_URL, CURRENCY_SYMBOL } from "@/lib/constants";
 
 import type {
   SetupActor,
@@ -118,7 +117,7 @@ function SetupSequence({
           <div className="w-44">
             <Field
               id="setup-budget"
-              label={`Budget (${CURRENCY_SYMBOL})`}
+              label={`Budget (${INTUITION.currencySymbol})`}
               hint="What your delegates may vote with for you."
             >
               <Input
@@ -135,7 +134,7 @@ function SetupSequence({
         <div className="w-44">
           <Field
             id="setup-float"
-            label={`Key gas (${CURRENCY_SYMBOL})`}
+            label={`Key gas (${INTUITION.currencySymbol})`}
             hint="Pays this browser’s key for the transactions it sends."
           >
             <Input
@@ -178,7 +177,7 @@ function SetupSequence({
                 </div>
                 {p.phase === "confirming" && (
                   <a
-                    href={`${BLOCK_EXPLORER_URL}/tx/${p.hash}`}
+                    href={`${INTUITION.explorerUrl}/tx/${p.hash}`}
                     target="_blank"
                     rel="noreferrer"
                     className="mt-1 inline-block font-mono text-xs text-muted underline hover:text-contrast"

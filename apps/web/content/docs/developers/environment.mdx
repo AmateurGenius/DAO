@@ -38,11 +38,10 @@ The server checks its variables with the zod schema in `apps/web/src/lib/env.ser
 
 ## Build-time variables (browser)
 
-| Name                | Visibility | What it is for                                                                                                                   | Read in                                                                   |
-| ------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `VITE_DEPLOY_ENV`   | Public     | Picks the Intuition network: `production` means mainnet (1155), anything else means testnet (13579).                             | `packages/core/src/intuition/network.ts`, `apps/web/src/lib/constants.ts` |
-| `VITE_QUEST_ADMINS` | Public     | Comma-separated wallet addresses of the quest admins. Without it, no quest can be scheduled and every quest shows as a proposal. | `apps/web/src/lib/constants.ts`, and the testnet and resolution scripts   |
-| `VITE_IPFS_GATEWAY` | Public     | Optional. Host name of the IPFS gateway used to show `ipfs://` images. The code has a default.                                   | `apps/web/src/quests/use-quests.ts`                                       |
+| Name                | Visibility | What it is for                                                                                                                   | Read in                                                                 |
+| ------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `VITE_QUEST_ADMINS` | Public     | Comma-separated wallet addresses of the quest admins. Without it, no quest can be scheduled and every quest shows as a proposal. | `apps/web/src/lib/constants.ts`, and the testnet and resolution scripts |
+| `VITE_IPFS_GATEWAY` | Public     | Optional. Host name of the IPFS gateway used to show `ipfs://` images. The code has a default.                                   | `apps/web/src/quests/use-quests.ts`                                     |
 
 ## Run-time variables (server)
 

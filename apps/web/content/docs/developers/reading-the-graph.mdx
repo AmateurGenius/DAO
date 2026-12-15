@@ -33,9 +33,10 @@ What the claims mean is in [How it works](/docs/how-it-works). This page is abou
 Each entry also carries the viem chain (with its RPC and explorer), the websocket URL of the indexer and the MultiVault address.
 
 <Callout type="info">
-  `INTUITION` is the network the build talks to, chosen once from
-  `VITE_DEPLOY_ENV`: `production` gives mainnet, anything else gives testnet.
-  Import `INTUITION` rather than hard-coding a URL, an address or a chain id.
+  `INTUITION` is the network the visitor chose: testnet by default, mainnet on
+  their word. It is read each time a field is read, on the server per request.
+  Read its fields when you use them rather than copying them at load, and never
+  hard-code a URL, an address or a chain id.
 </Callout>
 
 ## `gqlRequest`

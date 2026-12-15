@@ -8,6 +8,7 @@ import {
   nestVoices,
   type VoiceNode,
 } from "@intuition-box/core/delegation/voice-tree";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { AccountAvatar } from "@intuition-box/ui/account-avatar";
 import { Button } from "@waveso/ui/button";
 import { type Address, type Hex } from "viem";
@@ -16,7 +17,6 @@ import { shortAddress } from "@/components/account";
 import { fmtTrust } from "@/components/amount";
 import { TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
-import { BLOCK_EXPLORER_URL } from "@/lib/constants";
 import { usePeople } from "@/members/use-people";
 import { VoicesSkeleton } from "@/profile/profile-skeleton";
 
@@ -179,7 +179,7 @@ function RelayedItem({
       <div className="mb-2 flex items-center gap-3">
         <AccountAvatar address={node.address} />
         <a
-          href={`${BLOCK_EXPLORER_URL}/address/${node.address}`}
+          href={`${INTUITION.explorerUrl}/address/${node.address}`}
           target="_blank"
           rel="noreferrer"
           className={`truncate text-sm text-contrast hover:underline ${row.named(node.address) ? "" : "font-mono"} focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden`}
@@ -261,7 +261,7 @@ export function VoicesICarry({
             key={node.address}
             {...people.of(node.address)}
             memberCount={people.memberCount}
-            href={`${BLOCK_EXPLORER_URL}/address/${node.address}`}
+            href={`${INTUITION.explorerUrl}/address/${node.address}`}
           >
             <VoiceNodeBody node={node} {...row} />
           </DelegateCard>

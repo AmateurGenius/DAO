@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   MEMBER_ORGS,
   MEMBER_PREDICATES,
@@ -15,7 +16,6 @@ import { Field, SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
 import { refreshAfterTx } from "@/intuition/indexer";
 import { useProtocolConfig } from "@/intuition/multivault";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 import { useAuth } from "@/lib/use-auth";
 import { useMembershipClaims, useNominate } from "@/members/members";
 import { useQuestMembers } from "@/quests/standings";
@@ -29,7 +29,7 @@ const toWei = (v: string) => {
   }
 };
 const fmt = (wei: bigint) =>
-  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${CURRENCY_SYMBOL}`;
+  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
 
 /**
  * Nominate someone: publishes (account, is member of, intuition.box) and
@@ -135,7 +135,7 @@ export function NominateForm() {
       </Field>
       <Field
         id="nominee-stake"
-        label={`Your FOR stake (${CURRENCY_SYMBOL})`}
+        label={`Your FOR stake (${INTUITION.currencySymbol})`}
         hint={
           stakeError ||
           "Deposited on the FOR side of the claim. You can withdraw it later."

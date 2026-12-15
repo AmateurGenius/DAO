@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   COUNT_TRIPLES_TO_OBJECT,
   type CountTriplesToObjectData,
@@ -14,7 +15,6 @@ import { Skeleton } from "@waveso/ui/skeleton";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 
 import { useIntuitionQuery } from "@/intuition/use-intuition-query";
-import { BLOCK_EXPLORER_URL } from "@/lib/constants";
 import { useNow } from "@/lib/use-now";
 import { LiveSplit } from "@/quests/live-split";
 import { adminMetaValue } from "@/quests/ontology";
@@ -379,7 +379,7 @@ export const QuestInfos = ({ questId }: QuestInfosProps) => {
               <dt className={eyebrow}>Organizer</dt>
               <dd className="mt-1">
                 <a
-                  href={`${BLOCK_EXPLORER_URL}/address/${atom.creator?.id ?? ""}`}
+                  href={`${INTUITION.explorerUrl}/address/${atom.creator?.id ?? ""}`}
                   target="_blank"
                   rel="noreferrer"
                   className="font-mono text-sm text-contrast hover:text-contrast"

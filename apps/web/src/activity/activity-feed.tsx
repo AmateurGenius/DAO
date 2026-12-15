@@ -8,13 +8,12 @@ import {
   type HistoryCast,
   type HistoryFilter,
 } from "@intuition-box/core/delegation/history-casts";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { Button } from "@waveso/ui/button";
 import { Skeleton } from "@waveso/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@waveso/ui/toggle-group";
 import { ChevronDown } from "lucide-react";
 import { formatUnits } from "viem";
-
-import { BLOCK_EXPLORER_URL, CURRENCY_SYMBOL } from "@/lib/constants";
 
 import {
   useActivityFeed,
@@ -28,7 +27,7 @@ const accountName = (a: ActivityEvent["account"]) =>
   a.label && !a.label.startsWith("0x") ? a.label : shortHex(a.id);
 const formatAmount = (wei: bigint) => {
   const n = Number(formatUnits(wei, 18));
-  return `${n < 0.0001 ? n.toExponential(1) : n.toFixed(4).replace(/\.?0+$/, "")} ${CURRENCY_SYMBOL}`;
+  return `${n < 0.0001 ? n.toExponential(1) : n.toFixed(4).replace(/\.?0+$/, "")} ${INTUITION.currencySymbol}`;
 };
 
 /** Re-renders every `ms` so relative times stay current. */
@@ -104,7 +103,7 @@ const ACCOUNT_LINK = "font-mono text-contrast hover:text-contrast";
 function AccountLink({ account }: { account: ActivityEvent["account"] }) {
   return (
     <a
-      href={`${BLOCK_EXPLORER_URL}/address/${account.id}`}
+      href={`${INTUITION.explorerUrl}/address/${account.id}`}
       target="_blank"
       rel="noreferrer"
       className={ACCOUNT_LINK}
@@ -151,7 +150,7 @@ function CastRow({
         <p className="text-sm leading-snug text-muted">
           {cast.delegate ? (
             <a
-              href={`${BLOCK_EXPLORER_URL}/address/${cast.delegate}`}
+              href={`${INTUITION.explorerUrl}/address/${cast.delegate}`}
               target="_blank"
               rel="noreferrer"
               className={ACCOUNT_LINK}
@@ -185,7 +184,7 @@ function CastRow({
             <span key={owner.id}>
               {i > 0 && ", "}
               <a
-                href={`${BLOCK_EXPLORER_URL}/address/${owner.id}`}
+                href={`${INTUITION.explorerUrl}/address/${owner.id}`}
                 target="_blank"
                 rel="noreferrer"
                 className="font-mono text-muted hover:text-contrast"
@@ -200,7 +199,7 @@ function CastRow({
           </span>{" "}
           ·{" "}
           <a
-            href={`${BLOCK_EXPLORER_URL}/tx/${cast.txHash}`}
+            href={`${INTUITION.explorerUrl}/tx/${cast.txHash}`}
             target="_blank"
             rel="noreferrer"
             className="hover:text-muted"
@@ -343,7 +342,7 @@ function ActivityRow({
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-snug text-muted">
           <a
-            href={`${BLOCK_EXPLORER_URL}/address/${event.account.id}`}
+            href={`${INTUITION.explorerUrl}/address/${event.account.id}`}
             target="_blank"
             rel="noreferrer"
             className="font-mono text-contrast hover:text-contrast"
@@ -391,7 +390,7 @@ function ActivityRow({
             </span>
           )}
           <a
-            href={`${BLOCK_EXPLORER_URL}/tx/${event.txHash}`}
+            href={`${INTUITION.explorerUrl}/tx/${event.txHash}`}
             target="_blank"
             rel="noreferrer"
             className="hover:text-muted"

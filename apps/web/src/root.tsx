@@ -9,6 +9,7 @@ import {
   ScrollRestoration,
 } from "react-router";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { Toaster } from "@waveso/ui/toast";
 import { parse } from "cookie";
 import { useAccount, useSwitchChain } from "wagmi";
@@ -16,9 +17,8 @@ import { useAccount, useSwitchChain } from "wagmi";
 import { ErrorPage } from "@/components/error-page";
 import { Providers } from "@/components/providers";
 import { RootLayout, SIDEBAR_COOKIE } from "@/components/root-layout";
-import { CURRENT_ENV } from "@/lib/constants";
 import { getEnv } from "@/lib/env.server";
-import { getChainEnvConfig } from "@/lib/environment";
+import { withRequestNetwork } from "@/lib/network.server";
 import { RenderedAt } from "@/lib/use-now";
 import { readWalletState } from "@/lib/wallet-state.server";
 
@@ -82,6 +82,14 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
+/**
+ * Every request runs on the network its visitor chose: loaders, actions and
+ * the server render read the same one the page will.
+ */
+export const middleware: Route.MiddlewareFunction[] = [
+  ({ request }, next) => withRequestNetwork(request, next),
+];
+
 export async function loader({ request }: Route.LoaderArgs) {
   const cookies = parse(request.headers.get("Cookie") ?? "");
   return {
@@ -141,10 +149,9 @@ function AppLayout({ sidebarOpen }: { sidebarOpen: boolean }) {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    if (chain?.id !== getChainEnvConfig(CURRENT_ENV).chainId && switchChain) {
-      switchChain({
-        chainId: getChainEnvConfig(CURRENT_ENV).chainId,
-      });
+    // the wallet follows the network the visitor chose
+    if (chain?.id !== INTUITION.chain.id && switchChain) {
+      switchChain({ chainId: INTUITION.chain.id });
     }
   }, [chain, switchChain]);
   // the documentation has its own layout (Fumadocs): the app's menu and page width step aside

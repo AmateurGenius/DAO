@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { LOW_BALANCE_CASTS } from "@intuition-box/core/delegation/delegate-split";
 import { countPassedOn } from "@intuition-box/core/delegation/voices-passed-on";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   Detail,
   DetailList,
@@ -21,7 +22,6 @@ import type { useAccountSetup } from "@/delegation/use-account-setup";
 import type { DelegationBudget } from "@/delegation/use-delegation-budget";
 import { needsRecovery } from "@/delegation/use-manager-security";
 import type { useManagerSecurity } from "@/delegation/use-manager-security";
-import { BLOCK_EXPLORER_URL, CURRENCY_SYMBOL } from "@/lib/constants";
 
 import {
   AccountCard,
@@ -63,7 +63,7 @@ const POINT_GRACE_MS = 250;
 /** The account on the explorer, its full address in mono. */
 const Explorer = ({ address }: { address: Address }) => (
   <a
-    href={`${BLOCK_EXPLORER_URL}/address/${address}`}
+    href={`${INTUITION.explorerUrl}/address/${address}`}
     target="_blank"
     rel="noreferrer"
     className="underline decoration-line underline-offset-2 hover:text-contrast focus-visible:ring-2 focus-visible:ring-focus/50 focus-visible:outline-hidden"
@@ -343,7 +343,7 @@ export function ControlDashboard({
                 <ModalSection title="Top up">
                   <AmountForm
                     id="key-topup"
-                    label={`Key gas (${CURRENCY_SYMBOL})`}
+                    label={`Key gas (${INTUITION.currencySymbol})`}
                     defaultAmount={DEFAULT_FLOAT}
                     cta="Top up key"
                     success="Key topped up."
@@ -542,7 +542,7 @@ export function ControlDashboard({
                   <p className="text-sm text-muted">One wallet popup.</p>
                   <AmountForm
                     id="va-topup"
-                    label={`Add ${CURRENCY_SYMBOL}`}
+                    label={`Add ${INTUITION.currencySymbol}`}
                     defaultAmount=""
                     cta="Top up"
                     success="Voting account topped up."
@@ -557,7 +557,7 @@ export function ControlDashboard({
                     </p>
                     <AmountForm
                       id="va-withdraw"
-                      label={`Withdraw ${CURRENCY_SYMBOL}`}
+                      label={`Withdraw ${INTUITION.currencySymbol}`}
                       defaultAmount={formatEther(state.budget)}
                       cta="Withdraw"
                       success="Withdrawn to your wallet."

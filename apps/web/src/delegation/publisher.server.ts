@@ -97,7 +97,8 @@ export class PublisherError extends Error {
 /** Below this balance the publisher refuses: the app falls back to the owner's wallet. */
 const MIN_BALANCE = parseEther("0.05");
 
-const CAIP2 = `eip155:${INTUITION.chain.id}`;
+/** The request's Intuition chain, as OWS names it. */
+const caip2 = () => `eip155:${INTUITION.chain.id}`;
 
 /** The OWS bindings, loaded on first use: a native module the browser bundle never sees. */
 let ows: Ows | null = null;
@@ -201,7 +202,7 @@ function send(s: Signer, call: Call): Promise<Hex> {
     const rpc = INTUITION.chain.rpcUrls.default.http[0];
     const { txHash } = loadOws().signAndSend(
       s.wallet,
-      CAIP2,
+      caip2(),
       tx,
       s.token,
       null,

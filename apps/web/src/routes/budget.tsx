@@ -7,6 +7,7 @@ import {
   questBudgetPerMonth,
   signalSplit,
 } from "@intuition-box/core/dao/budget";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import type { MonthlyFlow } from "@intuition-box/core/treasury/transfers";
 import { buttonVariants } from "@waveso/ui/button";
 import {
@@ -22,7 +23,6 @@ import { useComposerHref } from "@/components/use-composer-href";
 import { byNetSupport, claimSupport } from "@/dao/claim-support";
 import { useDaoClaims } from "@/dao/dao-claims";
 import { getUser } from "@/lib/auth.server";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 import { pageMeta } from "@/lib/page-meta";
 import { getTreasury } from "@/treasury/treasury.server";
 import { StakeDistribution } from "@/voting/stake-distribution";
@@ -273,8 +273,8 @@ export default function Budget({ loaderData }: Route.ComponentProps) {
                     </li>
                   ))}
                   <li className="pt-1 text-sm text-subtle">
-                    From each line’s {CURRENCY_SYMBOL} staked FOR, less what is
-                    staked AGAINST.
+                    From each line’s {INTUITION.currencySymbol} staked FOR, less
+                    what is staked AGAINST.
                   </li>
                 </ul>
               )}

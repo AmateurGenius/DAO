@@ -22,10 +22,10 @@ import {
 } from "@waveso/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@waveso/ui/tooltip";
 import {
+  ArrowUpRight,
   BookOpen,
   Calendar,
   ChartPie,
-  CircleUserRound,
   Gem,
   House,
   Landmark,
@@ -44,6 +44,8 @@ import { useIsAdmin } from "@/quests/use-is-admin";
 import { AuthButton } from "./auth-button";
 import { Composer } from "./composer";
 import { LowBalanceBadge } from "./low-balance-badge";
+import { MainnetWarning, NetworkSwitch } from "./network-switch";
+import { SidebarProfile } from "./sidebar-profile";
 import { useComposerHref } from "./use-composer-href";
 
 /** The cookie Wave UI's sidebar keeps its open state in, which the root loader reads. */
@@ -56,6 +58,10 @@ export interface NavItem {
   /** Where this item is the current page, when that is more than its own URL and the ones under it. */
   current?: (path: string) => boolean;
   adminOnly?: boolean;
+  /** A call to action stands apart from the pages: tinted, or outlined. */
+  tone?: "accent" | "outline";
+  /** The link leaves this shell: it wears an arrow. */
+  leaves?: boolean;
 }
 
 /**
@@ -64,34 +70,56 @@ export interface NavItem {
  */
 const NEW = { label: "New proposal", icon: SquarePen } as const;
 
-/** What is yours. */
-const YOURS: NavItem[] = [
-  { to: "/profile", label: "Profile", icon: CircleUserRound },
-];
-
-/** The DAO's pages. */
-const DAO: NavItem[] = [
-  { to: "/", label: "Home", icon: House, current: (path) => path === "/" },
-  { to: "/quests", label: "Quests", icon: LayoutGrid },
-  { to: "/proposals", label: "Proposals", icon: Megaphone },
-  { to: "/values", label: "Values", icon: Gem },
-  { to: "/members", label: "Members", icon: Users },
-  { to: "/budget", label: "Budget", icon: ChartPie },
-  { to: "/treasury", label: "Treasury", icon: Landmark },
-  { to: "/delegations", label: "Delegations", icon: Link2 },
-  { to: "/activity", label: "Activity", icon: Zap },
+/** The DAO's pages, by what a member comes for. */
+const GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
-    to: "/schedule",
-    label: "Schedule a quest",
-    icon: Calendar,
-    adminOnly: true,
+    label: "Overview",
+    items: [
+      { to: "/", label: "Home", icon: House, current: (path) => path === "/" },
+      { to: "/activity", label: "Activity", icon: Zap },
+    ],
+  },
+  {
+    label: "Vote",
+    items: [
+      { to: "/quests", label: "Quests", icon: LayoutGrid },
+      { to: "/proposals", label: "Proposals", icon: Megaphone },
+      { to: "/values", label: "Values", icon: Gem },
+    ],
+  },
+  {
+    label: "People",
+    items: [
+      { to: "/members", label: "Members", icon: Users },
+      { to: "/delegations", label: "Delegations", icon: Link2 },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { to: "/treasury", label: "Treasury", icon: Landmark },
+      { to: "/budget", label: "Budget", icon: ChartPie },
+    ],
+  },
+  // shown to admins only: a group with no item for you is left out
+  {
+    label: "Admin",
+    items: [
+      {
+        to: "/schedule",
+        label: "Schedule a quest",
+        icon: Calendar,
+        adminOnly: true,
+      },
+    ],
   },
 ];
 
 /** Help, at the foot of the menu. */
 const HELP: NavItem[] = [
-  { to: "/onboarding", label: "Get started", icon: Rocket },
-  { to: "/docs", label: "Docs", icon: BookOpen }, // laid out by Fumadocs, outside this shell
+  { to: "/onboarding", label: "Get started", icon: Rocket, tone: "accent" },
+  // laid out by Fumadocs, outside this shell
+  { to: "/docs", label: "Docs", icon: BookOpen, tone: "outline", leaves: true },
 ];
 
 const isCurrent = (item: NavItem, path: string) =>
@@ -117,6 +145,7 @@ export function RootLayout({ children, sidebarOpen }: RootLayoutProps) {
         <header className="flex items-center gap-3 px-4 pt-4">
           <SidebarTrigger aria-label="Show or hide the menu" />
           <div className="ml-auto flex items-center gap-3">
+            <NetworkSwitch />
             <LowBalanceBadge />
             <AuthButton />
           </div>
@@ -126,6 +155,7 @@ export function RootLayout({ children, sidebarOpen }: RootLayoutProps) {
             Pages lay out by its width (`@3xl:` and the rest), not the
             screen's, since the sidebar takes part of the screen. */}
         <div className="@container mx-auto flex w-full max-w-300 min-w-0 flex-1 flex-col px-4">
+          <MainnetWarning />
           {children}
         </div>
       </SidebarInset>
@@ -135,7 +165,7 @@ export function RootLayout({ children, sidebarOpen }: RootLayoutProps) {
 }
 
 /**
- * The sidebar: the brand and the New button, what is yours, the DAO's pages,
+ * The sidebar: the brand and the New button, the DAO's pages by purpose,
  * then help at the foot. The current page is marked.
  */
 function AppSidebar() {
@@ -174,25 +204,36 @@ function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>You</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>{YOURS.map((item) => link(item))}</SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>The DAO</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {DAO.filter((item) => !item.adminOnly || isAdmin).map((item) =>
-                link(item),
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {GROUPS.map((group) => ({
+          ...group,
+          items: group.items.filter((item) => !item.adminOnly || isAdmin),
+        }))
+          .filter((group) => group.items.length > 0)
+          .map((group) => (
+            <SidebarGroup key={group.label}>
+              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {group.items.map((item) => link(item))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
       </SidebarContent>
       <SidebarFooter>
-        <SidebarMenu>{HELP.map((item) => link(item))}</SidebarMenu>
+        <SidebarMenu>
+          {/* the two ways in for a newcomer: they stand apart from the pages */}
+          {HELP.map((item) => link(item))}
+          {/* what is yours, last and always in view */}
+          <SidebarMenuItem className="mt-1">
+            <SidebarProfile
+              current={
+                pathname === "/profile" || pathname.startsWith("/profile/")
+              }
+              onNavigate={() => setOpenMobile(false)}
+            />
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
@@ -222,11 +263,19 @@ function SidebarLink({ item, current, onNavigate, variant }: SidebarLinkProps) {
             <Link to={item.to} aria-current={current ? "page" : undefined} />
           }
           isActive={current}
-          variant={variant}
+          variant={item.tone === "outline" ? "outline" : variant}
           onClick={onNavigate}
+          className={
+            item.tone === "accent" && !current
+              ? "border border-primary/30 bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary"
+              : undefined
+          }
         >
           <item.icon aria-hidden />
           <span>{item.label}</span>
+          {item.leaves && (
+            <ArrowUpRight aria-hidden className="ml-auto text-subtle" />
+          )}
         </SidebarMenuButton>
       </TooltipTrigger>
       <TooltipContent side="right" hidden={state !== "collapsed" || isMobile}>

@@ -9,6 +9,7 @@ import {
   DAO_LABEL,
   type DaoClaimKind,
 } from "@intuition-box/core/dao/claims";
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import { Triple } from "@intuition-box/ui/triple";
 import { useQueryClient } from "@tanstack/react-query";
 import { Input } from "@waveso/ui/input";
@@ -19,7 +20,6 @@ import { Field, SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
 import { refreshAfterTx } from "@/intuition/indexer";
 import { useProtocolConfig } from "@/intuition/multivault";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 
 import { useProposeClaim } from "./dao-claims";
 
@@ -32,7 +32,7 @@ const toWei = (v: string) => {
   }
 };
 const fmt = (wei: bigint) =>
-  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${CURRENCY_SYMBOL}`;
+  `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${INTUITION.currencySymbol}`;
 
 /** The words of each form: what it asks, and an example of a good answer. */
 const WORDS: Record<
@@ -178,7 +178,7 @@ export function ProposeClaimForm({ kind }: { kind: DaoClaimKind }) {
       </Field>
       <Field
         id={`${kind}-stake`}
-        label={`Your FOR stake (${CURRENCY_SYMBOL})`}
+        label={`Your FOR stake (${INTUITION.currencySymbol})`}
         hint={
           stakeError ||
           "Deposited on the FOR side of the claim. You can withdraw it later."

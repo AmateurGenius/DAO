@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { INTUITION } from "@intuition-box/core/intuition/network";
 import {
   sharesOf,
   vaultOf,
@@ -27,7 +28,6 @@ import { needsRecovery } from "@/delegation/use-manager-security";
 import { useManagerSecurity } from "@/delegation/use-manager-security";
 import { refreshAfterTx } from "@/intuition/indexer";
 import { useMultivault, useProtocolConfig } from "@/intuition/multivault";
-import { CURRENCY_SYMBOL } from "@/lib/constants";
 import { useAuth } from "@/lib/use-auth";
 import { useQuestAtom } from "@/quests/use-quests";
 
@@ -125,7 +125,7 @@ export const StakeDistribution = ({
   const [selectedTab, setSelectedTab] = useState("voting");
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const currency = CURRENCY_SYMBOL;
+  const currency = INTUITION.currencySymbol;
 
   const queryClient = useQueryClient();
   const { depositBatch, redeemBatch, isPending } = useMultivault();
@@ -855,7 +855,7 @@ function KeyTopUp({
       </p>
       <AmountForm
         id="key-topup-vote"
-        label={`Key gas (${CURRENCY_SYMBOL})`}
+        label={`Key gas (${INTUITION.currencySymbol})`}
         defaultAmount={DEFAULT_FLOAT}
         cta="Top up key"
         action={async (wei) => {

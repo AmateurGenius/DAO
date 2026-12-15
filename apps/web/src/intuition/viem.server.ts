@@ -1,16 +1,36 @@
 import { multivaultV2Abi } from "@intuition-box/core/intuition/abi";
-import { INTUITION } from "@intuition-box/core/intuition/network";
+import {
+  INTUITION,
+  INTUITION_NETWORKS,
+  type NetworkKey,
+} from "@intuition-box/core/intuition/network";
 import { createPublicClient, getContract, http, type PublicClient } from "viem";
 import { mainnet } from "viem/chains";
 
-/** Public client on the Intuition L3 (testnet in dev, mainnet in prod). */
-export const publicClient: PublicClient = createPublicClient({
-  batch: {
-    multicall: true,
-  },
-  chain: INTUITION.chain,
-  transport: http(),
-}) as PublicClient;
+const clients = new Map<NetworkKey, PublicClient>();
+
+/** One client per Intuition network, made when first needed. */
+function clientFor(key: NetworkKey): PublicClient {
+  let client = clients.get(key);
+  if (!client) {
+    client = createPublicClient({
+      batch: { multicall: true },
+      chain: INTUITION_NETWORKS[key].chain,
+      transport: http(),
+    }) as PublicClient;
+    clients.set(key, client);
+  }
+  return client;
+}
+
+/**
+ * The public client on the Intuition network of the request being handled
+ * (the visitor chooses it, spec/plan/network-switch.md). Each read goes to
+ * that network's client: keep this object, not one of its methods' results.
+ */
+export const publicClient: PublicClient = new Proxy({} as PublicClient, {
+  get: (_, field) => Reflect.get(clientFor(INTUITION.key), field),
+});
 
 /**
  * Ethereum mainnet client: ENS lookups, the Chainlink ETH price feed, and the
@@ -25,17 +45,36 @@ export const mainnetClient = createPublicClient({
   transport: http(process.env.ALCHEMY_MAINNET_RPC_URL || undefined),
 });
 
-/** Intuition V2 MultiVault bound to the server client. */
-export const getMultivaultContract = getContract({
-  address: INTUITION.multivault,
-  abi: multivaultV2Abi,
-  client: {
-    public: publicClient,
-  },
-});
+const contracts = new Map<NetworkKey, ReturnType<typeof bindMultivault>>();
 
+const bindMultivault = (key: NetworkKey) =>
+  getContract({
+    address: INTUITION_NETWORKS[key].multivault,
+    abi: multivaultV2Abi,
+    client: { public: clientFor(key) },
+  });
+
+/** Intuition V2 MultiVault on the request's network, bound to its client. */
+export const getMultivaultContract = new Proxy(
+  {} as ReturnType<typeof bindMultivault>,
+  {
+    get: (_, field) => {
+      const key = INTUITION.key;
+      let contract = contracts.get(key);
+      if (!contract) {
+        contract = bindMultivault(key);
+        contracts.set(key, contract);
+      }
+      return Reflect.get(contract, field);
+    },
+  },
+);
+
+/** The MultiVault on the request's network: its address is read when used. */
 export const multiVaultContract = {
-  address: INTUITION.multivault,
+  get address() {
+    return INTUITION.multivault;
+  },
   abi: multivaultV2Abi,
 } as const;
 

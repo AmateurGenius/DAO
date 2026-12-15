@@ -215,6 +215,80 @@ are in `apps/web/src/voting/`, and the quest vote uses them too):
 The members' vote counts stakes made by the members themselves: D8 still holds, a delegate
 cannot vote on a value for someone. Budget lines keep their plain list for now.
 
+### D20. "Get started" tells the DAO's story, then the quest's
+
+Asked on 2026-12-14: the onboarding presents the whole vision, although only the quests are
+activated at launch. The story goes from ten screens to nine, in four chapters:
+
+1. **The DAO**: members vote on everything, on Intuition. The areas are listed as the vision,
+   quests marked "Voting now"; "Members decide what we vote on next". The list ends with
+   "DAO rules" (how we decide, and how that changes), and a "Propose an idea" button opens the
+   composer on a quest proposal: there is no content type for an idea or a rule yet.
+2. **Voting today**: two screens where there was one, direct voting and delegated voting, each
+   with what it gives and what it costs.
+3. **Liquid voting**: the animated scene, then what intuition.box does that most DAOs do not
+   (the comparison's column is named "Intuition.box", no longer "Quest").
+   A last screen says where this may go: the DAO starts as a liquid democracy (one member, one
+   vote) and may become a liquid meritocracy (a voice weighs by reputation computed from the Intuition
+   graph: contributions, relationships and whatever else members choose to count) if members
+   vote for it. Nothing in the code computes such a reputation today.
+4. **The quest**: the first vote, how delegates back or stand in for a vote, and the limits.
+
+It still ends on picking delegates. The split diagram, the reward split, the vote record and
+the limits list are gone with the screens they illustrated; their content is in the text of
+the remaining screens. D17's note that the onboarding keeps its chapters is replaced by this.
+
+### D21. The treasury page follows the money from top to bottom, with names and notes
+
+Asked on 2026-12-15. The page is one path: Intuition Foundation, the Treasury Safe's card, the
+Operations Safe's card, then one card per stream, with the agreed amount a month between each
+step ($10,000 by signed contract, $10,000 by delegation stream, $6,300 in three streams).
+
+- **Beside the Foundation, a dashed "Other income" card** says there is none yet and that the DAO
+  is looking for ways to earn beyond the Foundation's funding, to become
+  self-sustaining.
+- **A Safe's card is short**: logo, name and total; address, an "N of M signers" badge with a
+  link to Safe's own page on thresholds (the signers' addresses are no longer listed), and the
+  Safe app; holdings (one figure per stablecoin) beside the Safe's money in and moved (funding,
+  refills, swaps), which scrolls in the card. A refill shows leaving one Safe and entering the
+  other.
+- **Stream cards scroll, and a month opens** on its payments, each linking to its transaction.
+- **A fourth card, the quest budget**: about $1,083 a month, $250 a week. Not a stream.
+- **A "Missions" card** under the quest card: the missions that come back every month and
+  their budget (Mission 07, social media, $300, which is the stream to Pixi; Mission 08,
+  community call recordings, about $100, paid to Wolfgang), and a link to the public board. The other missions
+  vary and are not budgeted. The total under Operations counts Mission 07 once, as a stream.
+- **Two branches leave Operations**: the streams ($6,300 a month to Saulo, Zet and Pixi, run
+  with hourglass.box, which the arrows name and link) and the manual payments the signers
+  sign (quests, recurring missions, services: about $1,397 a month, other payments on top).
+- **The monthly expenses in all** stand on the arrow under Operations (about $7,697), above
+  the two branches; the manual one wears a "Signed in Safe" chip, as the streams wear
+  hourglass.box's.
+- **Colors tell the branches apart**: the streams sit in a green panel, the manual payments
+  and "Other payments" in blue ones, each with a soft shadow.
+- **A "Services" card**: the operating costs as the contributors' accounts state them
+  (hosting, mailing address, subscriptions, three domains at $50 a year each), about $214 a
+  month, paid by a contributor and reimbursed.
+- **"Other payments"** under the cards: what the Safes paid outside the streams (missions,
+  rewards, reimbursements), with the signers' notes.
+- **The whole history is read**: a Safe's transfers are read page after page (10 pages at
+  most), once an hour, so "Other payments" lists every payment and the streams every month.
+  The column naming the other side is "Receiver" there and "From / to" in a Safe's card.
+- **The Safe service is asked one request at a time**: it answers "429" to more than two at
+  once, and the page needs four.
+- **Names and amounts are shown**, replacing D9's "no names, no per-person amounts": Saulo and
+  Zet, core contributors, $3,000 a month each; Pixi, social media manager, $300. They are
+  stated in `packages/core/src/treasury/funding.ts`, not read from the chain. Which address is
+  whose was matched from the amounts paid, Zet's being known: to confirm for the other two.
+- **A stream is recognized by what it is not**: money that left a Safe in a transaction its
+  signers did not sign, so paid by a module. Each stream card shows what was paid each whole
+  month, the current month so far, and the average beside the agreed amount.
+- **Notes** are the ones signers write in the Safe app. They are kept by the Safe Transaction
+  Service, not on-chain, and shown as written. A stream's payments have none.
+- **One more request per Safe, every hour**, for the signers' transactions: 4,320 requests in
+  30 days in all, of the 5,000 allowed without a key. When it fails, the page shows the
+  transfers without notes and the stated streams without what was paid.
+
 ## Not done
 
 - **No transaction was sent.** Proposing a value or a budget line is covered by tests, not run
@@ -243,3 +317,16 @@ Run on 2026-12-12, on the uncommitted working tree of `feat/dao`.
   a 375 px frame, where the tables scroll inside their own box.
 - **Not checked**: the light theme, keyboard use, a connected wallet, the vote list on a real
   value or budget line (none exists), the docs pages rendered, and any transaction.
+
+## D22. Navigation and home
+
+- **The sidebar groups pages by purpose**: Overview (Home, Activity), Vote (Quests, Proposals,
+  Values), People (Members, Delegations), Money (Treasury, then Budget), and Admin (Schedule a
+  quest) for admins only. No "The DAO" group: the whole app is the DAO.
+- **Get started and Docs are calls to action** at the foot: Get started tinted, Docs outlined
+  with an arrow, as it leaves the app's shell.
+- **Your profile is a card pinned at the bottom**: your face, Intuition name and short address
+  once a wallet is connected; an invitation to connect before.
+- **The home page fits a laptop screen without scrolling** (1440 × 800): no logo above the
+  title, tighter spacing, and each card's way in ("Open →") on its title line. Treasury comes
+  before Budget, as in the sidebar.

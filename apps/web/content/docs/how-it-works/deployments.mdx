@@ -32,12 +32,14 @@ Everything but `QuestVoteEnforcer` is the Intuition protocol or the MetaMask Del
 
 ## Which network the app votes on
 
-A build of the app talks to one network, chosen by its `VITE_DEPLOY_ENV` setting:
+One build serves both networks. Each visitor chooses in the top bar:
 
-| `VITE_DEPLOY_ENV`                              | Network                   |
-| ---------------------------------------------- | ------------------------- |
-| `production`                                   | Intuition mainnet (1155)  |
-| anything else, including unset (`development`) | Intuition testnet (13579) |
+| Choice            | Network                   |
+| ----------------- | ------------------------- |
+| Testnet (default) | Intuition testnet (13579) |
+| Mainnet           | Intuition mainnet (1155)  |
+
+The choice is kept in the `intuition-network` cookie. Changing it reloads the page, and the server reads the same cookie on every request. Mainnet shows a warning on every page: the app is still under review.
 
 <Callout type="info">
   Delegation needs `QuestVoteEnforcer`, which is deployed on testnet only. On a
