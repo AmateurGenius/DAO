@@ -88,7 +88,7 @@ export default function DocsRoute({ loaderData }: Route.ComponentProps) {
             url: "/docs",
           }}
           links={[{ text: "Back to the app", url: "/" }]}
-          githubUrl="https://github.com/intuition-box/Quest"
+          githubUrl="https://github.com/intuition-box/DAO"
           themeSwitch={{ enabled: false }}
         >
           <Suspense fallback={null}>

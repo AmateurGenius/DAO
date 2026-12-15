@@ -4,7 +4,7 @@
   "description": "The intuition.box DAO's app: values, members, budget, treasury and weekly quests, on Intuition.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/intuition-box/Quest",
+    "url": "https://github.com/intuition-box/DAO",
     "directory": "apps/web"
   },
   "type": "module",
