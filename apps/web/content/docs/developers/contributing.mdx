@@ -7,11 +7,11 @@ The app, the packages, the contracts and these docs are built in the open, and e
 
 ## Where things go
 
-| What                        | Where                                                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Code, docs, specs and ADRs  | this repository, [intuition-box/DAO](https://github.com/intuition-box/DAO)                                                |
-| A new quest                 | a pull request in [intuition-box/quests](https://github.com/intuition-box/quests), one file under `quests/`               |
-| Questions                   | the intuition.box Discord                                                                                                 |
+| What                       | Where                                                                                                       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Code, docs, specs and ADRs | this repository, [intuition-box/DAO](https://github.com/intuition-box/DAO)                                  |
+| A new quest                | a pull request in [intuition-box/quests](https://github.com/intuition-box/quests), one file under `quests/` |
+| Questions                  | the intuition.box Discord                                                                                   |
 
 ## Before you start
 
@@ -22,29 +22,4 @@ The app, the packages, the contracts and these docs are built in the open, and e
 
 To run the app locally, follow [Run the app locally](/docs/developers).
 
-## Pull requests
-
-- Branch from `dev` and open the pull request into `dev`. `dev` goes to `main` to release.
-- One concern per pull request, small enough to review in one sitting.
-- Name the area, then what changed, with the ADR number when one applies (`Profile dashboard: no divider above the card footer`).
-- In the description: what changed, why, and how you checked it.
-- Before you push, the checks CI runs pass:
-
-  ```bash
-  bun run lint
-  bun run format:check
-  bun run typecheck
-  bun run test
-  bun run build
-  ```
-
-- A change to `contracts/` passes `forge test` from that folder, fork tests included.
-- A change to a flow that sends transactions (vote, delegate, propose, schedule) runs on testnet 13579 first.
-- A UI change is checked 375 px wide and on desktop, in both themes, and with the keyboard alone.
-- A choice someone may question later gets an ADR in `spec/adr/`.
-
-## Mission 11 rewards
-
-[Mission 11](https://github.com/intuition-box/Liquid-Democracy/issues/2) is the issue that lists what counts for the rewards and how contributions to it are tracked.
-
-Sources: `CONTRIBUTING.md`, `README.md`, `CLAUDE.md`, `spec/README.md`, `spec/CONTEXT.md`.
+Pull request rules, reviews, working with AI and Mission 11 rewards are in [`CONTRIBUTING.md`](https://github.com/intuition-box/DAO/blob/main/CONTRIBUTING.md).
