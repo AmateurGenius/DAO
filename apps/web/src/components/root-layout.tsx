@@ -193,11 +193,13 @@ function AppSidebar() {
             <SidebarMenuButton
               render={<Link to="/" aria-label="intuition.box DAO, home" />}
               onClick={() => setOpenMobile(false)}
-              className="gap-2.5"
+              className="gap-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0"
             >
               <Logomark size={22} className="shrink-0 text-contrast" />
-              <Wordmark className="text-base text-contrast" />
-              <ProductBadge />
+              <Wordmark className="text-base text-contrast group-data-[collapsible=icon]:hidden" />
+              <span className="group-data-[collapsible=icon]:hidden">
+                <ProductBadge />
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           {link({ ...NEW, to: newHref }, "outline")}
