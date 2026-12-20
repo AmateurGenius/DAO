@@ -1,8 +1,9 @@
 # 0108 — Put QuestVoteEnforcer behind a proxy
 
-**Status:** proposed, 2026-12-20. This is a draft decision record, not an accepted ADR.
-It reviews PR #60 and recommends a path. The final decision needs the DAO team, the Safe
-signers and the mainnet go/no-go.
+**Status:** proposed, 2026-12-20 — final draft for team decision, not an accepted ADR.
+It reviews PR #60, recommends a path, and ships reference tests for the acceptance criteria
+(`contracts/test/UpgradeReference.t.sol`, `contracts/test/mocks/ReferenceEnforcer.sol`).
+The final decision needs the DAO team, the Safe signers and the mainnet go/no-go.
 
 **Supersedes (proposed):** ADR 0005's "not upgradeable" for the enforcer, if accepted.
 ADR 0005 stays in the record until this ADR is accepted.
@@ -38,10 +39,23 @@ not accept upgrade trust.**
 - D: proxy with owner-wallet upgrades and no delay. Not recommended: one wallet can change
   the rules members rely on.
 
-The choice depends on what changes are expected before mainnet. If the first mainnet deploy
-only needs the `daoId`/domain work and no logic change, B may be enough. If the DAO expects
-later logic changes (values, budget lines, new predicates), C is the better long-term fit,
-but the DAO must accept that upgrades are possible.
+The choice depends on what changes are expected before mainnet. Decision rule, for the team:
+
+- If the first mainnet deploy only needs the `daoId`/domain work (task #69) and no logic
+  change, **B is enough**: `daoId` and the domain levels are configuration, and B holds them
+  in storage — no re-sign for those changes. Re-sign only for a logic change.
+- If the DAO expects later logic changes (values, budget lines, new predicates), **C is the
+  better long-term fit**, but the DAO must accept that upgrades are possible, and must first
+  answer the open questions below (signers, threshold, delay).
+- Until that answer exists, ship fixed (option A) for the first deploy: a one-time re-sign is
+  cheaper than an undecided upgrade trust.
+
+The reference tests in this PR implement the Tests section below against a minimal
+upgradeable stand-in: an independent V2 implementation with an identical pinned layout, a
+timelock-only `_authorizeUpgrade`, `_disableInitializers` on both implementations, and raw
+slot reads proving `_used` and the config survive an upgrade. They pass on this branch
+(`forge test --match-path test/UpgradeReference.t.sol`, 5/5). Whichever option is accepted,
+the real implementation must pass the same five tests before the upgrade path is used.
 
 ## What C requires
 
@@ -52,6 +66,22 @@ but the DAO must accept that upgrades are possible.
    from storage. Use an explicit layout (ERC-7201 or documented slots). `_used` must survive
    upgrades: append-only storage, no packing changes. Add a `forge inspect` storage-layout
    diff in CI and upgrade tests with pre-upgrade delegations.
+
+   The current fixed contract's layout (pinned 2026-12-20, `forge inspect QuestVoteEnforcer
+   storage-layout`) is the baseline any upgradeable rewrite must keep readable — at minimum,
+   `_used`'s data must migrate or be re-derived, because existing delegations' flags live
+   there:
+
+   | Variable  | Type                                                            | Slot |
+   |-----------|-----------------------------------------------------------------|------|
+   | `_owner`  | `address` (Ownable2Step)                                        | 0    |
+   | `_pendingOwner` | `address` (Ownable2Step)                                 | 1    |
+   | `_admins` | `mapping(address => bool)`                                      | 2    |
+   | `_used`   | `mapping(address => mapping(bytes32 => mapping(bytes32 => bool)))` | 3    |
+
+   `slither-check-upgradeability` on the current source reports exactly one finding,
+   `init-missing` ("does not follow a standard initialization schema") — the gap this ADR
+   closes if option C is accepted.
 3. **Initializer.** `initialize` once, on the proxy and not on the implementation; no
    reinitialer. `_disableInitializers` on the implementation.
 4. **Delay and escape.** 7 days proposed. Members can be offline; show the queued upgrade in
@@ -81,6 +111,9 @@ but the DAO must accept that upgrades are possible.
 
 ## Tests
 
+Reference tests for these bullets ship with this ADR (`test/UpgradeReference.t.sol`, 5/5 on
+this branch); the real implementation must pass the same set.
+
 - Upgrade from a proxy with a delegation signed before the upgrade; the delegation still
   votes under the new semantics, or reverts with a clear reason.
 - `_used` survives the upgrade; a quest already used stays used.
@@ -91,11 +124,14 @@ but the DAO must accept that upgrades are possible.
   re-checked under the new implementation; any new success for an old delegation is a
   semantic expansion and needs decision impact analysis.
 
-## Open questions
+## Open questions (before acceptance)
 
-1. C with guards, or B for the first deploy?
-2. Who signs the Safe, at what threshold, and can the DAO change the signers?
-3. Is 7 days the right delay, or longer?
+1. C with guards, or B for the first deploy? (decision rule above)
+2. Who signs the Safe, at what threshold, and can the DAO change the signers? **Must be
+   answered and documented here before acceptance; a team Safe is still team trust.**
+3. Is 7 days the right delay, or longer? The delay must exceed the delegation window offsets
+   (3 days open / 1 day close) by enough that an offline member can still revoke; quest
+   windows vary in length, so the app must show the queued upgrade inside the window too.
 4. Does the first mainnet deploy wait for this, or ship fixed and upgrade later (which
    means a one-time re-sign)?
 5. Who owns the migration/re-signing runbook if B is chosen?
