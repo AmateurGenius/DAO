@@ -1,0 +1,101 @@
+# 0108 — Put QuestVoteEnforcer behind a proxy
+
+**Status:** proposed, 2026-12-20. This is a draft decision record, not an accepted ADR.
+It reviews PR #60 and recommends a path. The final decision needs the DAO team, the Safe
+signers and the mainnet go/no-go.
+
+**Supersedes (proposed):** ADR 0005's "not upgradeable" for the enforcer, if accepted.
+ADR 0005 stays in the record until this ADR is accepted.
+
+**Details:** `spec/brainstorm/enforcer-behind-a-proxy.md` (PR #60),
+`contracts/src/QuestVoteEnforcer.sol`, `contracts/SECURITY_REVIEW.md` (Upgradeability),
+ADRs 0005 and 0036.
+
+## Context
+
+Every signed delegation names the enforcer's address. A redeploy therefore forces every
+member to re-sign, and breaks chains of voices. The DAO area is expected to grow enforcer
+by enforcer (quests, then values, budget lines, members), so a stable address is cheaper
+than a signature round per change.
+
+The current contract is fixed: no proxy, no `delegatecall`, no initializer. Its parameters
+are immutables: MultiVault, four atom ids, two window offsets. The security review counts
+"not upgradeable" among its guarantees. PR #60 proposes a UUPS proxy behind a DAO Safe and
+a Timelock, with a delay longer than the delegation window.
+
+## Decision
+
+**Recommended: option C with guards, or option B for the first deployment if the DAO will
+not accept upgrade trust.**
+
+- C: UUPS upgradeable proxy. A TimelockController owns the upgrade right; the DAO Safe
+  proposes and executes through it. The delay is at least 7 days, longer than the delegation
+  window, so a member can revoke before the new code lands. The app shows a queued upgrade.
+- B: immutable enforcer with more configurable storage (admins, levels, areas). Re-sign only
+  for a logic change; the owner controls config. This avoids giving anyone upgrade rights,
+  but it cannot change the enforcement logic without a new address.
+- A: keep ADR 0005. Accept a re-sign per change. Simplest trust, highest operational cost.
+- D: proxy with owner-wallet upgrades and no delay. Not recommended: one wallet can change
+  the rules members rely on.
+
+The choice depends on what changes are expected before mainnet. If the first mainnet deploy
+only needs the `daoId`/domain work and no logic change, B may be enough. If the DAO expects
+later logic changes (values, budget lines, new predicates), C is the better long-term fit,
+but the DAO must accept that upgrades are possible.
+
+## What C requires
+
+1. **Upgrade authority.** `_authorizeUpgrade` only the Timelock (or a role only the Timelock
+   holds). The Safe proposes/executes through the Timelock. If the owner or any caller can
+   upgrade, the delay is theater.
+2. **Storage.** Move the constructor `Config` into `initialize`; immutables cannot be read
+   from storage. Use an explicit layout (ERC-7201 or documented slots). `_used` must survive
+   upgrades: append-only storage, no packing changes. Add a `forge inspect` storage-layout
+   diff in CI and upgrade tests with pre-upgrade delegations.
+3. **Initializer.** `initialize` once, on the proxy and not on the implementation; no
+   reinitialer. `_disableInitializers` on the implementation.
+4. **Delay and escape.** 7 days proposed. Members can be offline; show the queued upgrade in
+   the app, notify them, and define what happens if an upgrade lands during an active
+   delegation. Consider a longer delay or a pause/escape.
+5. **Safe governance.** Document the signers, threshold, key management, and whether the DAO
+   can change them. A team Safe is still team trust. The admin list stays separate and
+   `Ownable2Step`; adding/removing a quest admin is not an upgrade.
+6. **Semantic continuity.** A proxy keeps the address, not the meaning. Old signatures may
+   fail or gain scope if checks change. Require semantic-diff and upgrade tests for every
+   changed rule, plus a migration/re-signing analysis. If new logic is needed, B may be the
+   safer first deploy.
+7. **ADR and review record.** Accept this ADR (or a final decision), add an addendum to
+   `SECURITY_REVIEW.md`, and update the deployment manifest/app config.
+
+## Consequences
+
+- Members avoid re-signing for upgrades, but trust the Safe/Timelock instead.
+- The enforcer address stays stable; the implementation address is separate. Caveats name
+  the proxy address; the manifest must record both.
+- A bug in the upgrade path or storage layout can change meaning for existing delegations.
+  The delay gives members time to revoke, but offline members are exposed.
+- The first mainnet deploy may wait for this decision. Quest 1's delegation window opens
+  2026-12-24; the enforcer is needed on mainnet before then if the app is to support
+  delegated votes on mainnet.
+- If B is chosen, the DAO accepts re-signing for logic changes and avoids upgrade trust.
+
+## Tests
+
+- Upgrade from a proxy with a delegation signed before the upgrade; the delegation still
+  votes under the new semantics, or reverts with a clear reason.
+- `_used` survives the upgrade; a quest already used stays used.
+- An upgrade from anyone but the Timelock reverts.
+- `initialize` cannot run twice, on the proxy or the implementation.
+- Storage layout is compatible between versions; a layout change fails CI.
+- Semantic diff: old delegations, manager links, relays, expirations, caps and domains are
+  re-checked under the new implementation; any new success for an old delegation is a
+  semantic expansion and needs decision impact analysis.
+
+## Open questions
+
+1. C with guards, or B for the first deploy?
+2. Who signs the Safe, at what threshold, and can the DAO change the signers?
+3. Is 7 days the right delay, or longer?
+4. Does the first mainnet deploy wait for this, or ship fixed and upgrade later (which
+   means a one-time re-sign)?
+5. Who owns the migration/re-signing runbook if B is chosen?
