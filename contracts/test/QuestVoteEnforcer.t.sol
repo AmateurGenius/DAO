@@ -1405,4 +1405,70 @@ contract QuestVoteEnforcerTest is Test {
         );
         _hookLink(_terms(), _args(quest, entryA), exec, dm, dm);
     }
+    ////////////////////////////// Findings confirmation (2026-12-20 second pass) //////////////////////////////
+
+    /// Finding 1 (contract side): a delegated deposit against the counter-triple passes exactly
+    /// like the positive triple and keeps the use flag. Whether the app's standings count it is
+    /// task #68 (resolution script vs app standings).
+    function test_Findings1_DelegatedCounterTripleDepositPasses() public {
+        _toWindow();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(manager, HASH, quest, wallet, delegate);
+        _hook(_terms(), _args(quest, entryA), _deposit(wallet, counterA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Finding 2: the window is checked against two independent witnesses, and each only needs a
+    /// listed admin holding it. Two admins can therefore widen the window beyond either one's own
+    /// schedule: a vote that reverts under the admin's own (too narrow) pair passes with a mixed
+    /// pair at the same timestamp.
+    function test_Findings2_MixedAdminWitnessesWidenTheWindow() public {
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        // The admin's own pair is too narrow to ever open: end - CLOSES < start + OPENS.
+        _date(quest, startsOn, START, admin);
+        _date(quest, endsOn, START + 2 days, admin);
+        // otherAdmin holds a later end witness.
+        _date(quest, endsOn, START + 10 days, otherAdmin);
+
+        bytes memory argsOwn = _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 2 days, admin));
+        bytes memory argsMixed =
+            _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
+
+        // The admin's own schedule never opens: any vote reverts.
+        vm.warp(START + 4 days);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, START + 2 days, START + 4 days
+            )
+        );
+        _hook(_terms(), argsOwn, _deposit(wallet, tripleA, STAKE), delegate);
+
+        // The mixed pair opens [START + 3 days, START + 9 days]: the same vote passes.
+        _hook(_terms(), argsMixed, _deposit(wallet, tripleA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Finding 2b: a witness held by a non-listed admin is refused; the witnessed admin must be
+    /// listed and hold shares on the triple.
+    function test_Findings2b_WitnessFromUnlistedAdminReverts() public {
+        _date(quest, endsOn, START + 10 days, otherAdmin); // otherAdmin is not listed
+        vm.warp(START + 4 days);
+        bytes memory args =
+            _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, otherAdmin));
+        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
+    }
+
+    /// Finding 4: a direct beforeHook call from a non-manager emits DelegationUsed with the caller
+    /// as the delegation manager, and the real manager's _used key stays untouched. The resolution
+    /// script must filter the canonical manager and pair with RedeemedDelegation.
+    function test_Findings4_DirectCallEmitsWithCallerAsManager() public {
+        _toWindow();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(stranger, HASH, quest, wallet, delegate);
+        _hookAs(stranger, HASH, _terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        assertTrue(enforcer.isUsed(stranger, HASH, quest));
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
 }
