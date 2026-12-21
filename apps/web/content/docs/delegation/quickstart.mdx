@@ -123,28 +123,6 @@ One delegation chain, start to finish, testnet 13579, 2026-12-20:
 The delegation itself was verified on chain and in the indexer: 0.01 tTRUST staked
 on an entry, shares credited to the delegator's wallet, exactly the simulated amount.
 
-## What made the run slower (reported per the task)
-
-The happy path is under 5 minutes. These steps cost more, and are fixed or noted:
-
-1. **Funding the delegator failed on decimals** — the signing page's Fund step
-   threw `Cannot convert 0.65 to a BigInt` on every decimal amount, including its
-   own default `0.01`. Diagnosed, fixed (decimal→wei converter) and pushed to the
-   skill repo (`agent-skills` @ `feat/intuition-delegation`, commit `47837c7`).
-   Cost: the detour to diagnose and fix — well over 5 minutes on its own.
-2. **The executing key had no gas** — the first broadcast halted fail-safe
-   (`insufficient funds for intrinsic transaction cost`, nothing sent) because the
-   delegate wallet was empty. One top-up of 0.005 tTRUST and a retry; the halt
-   itself is the safety working. Cost: one round trip.
-3. **In the app UI itself**, the friction a newcomer will feel: four popup
-   confirmations in the setup (each needs a click), typing the budget and key gas,
-   and the browser key being per-browser (a new device needs its own). None of
-   these exceeded 5 minutes in the timed run; they are listed because they are the
-   steps where a first-timer hesitates.
-
 {/* SCREENSHOTS: connect, delegate cards, setup card, My delegates with shares/domains, after save */}
 
 The detailed pages carry the screenshots and the edge cases; this page is the path.
-
-Sources: `apps/web/content/docs/delegation/{index,choose-delegates,setup-and-signatures,shares-and-budget,domains,chains,how-delegates-vote}.mdx`;
-timed run in mission-11 task #70 (evidence with transaction hashes in the PR).
