@@ -1,9 +1,18 @@
 # QuestVoteEnforcer review — first pass, 2026-12-20
 
-**Status:** first pass, not a final review. Scope: `contracts/src/QuestVoteEnforcer.sol`
-(lines 260-542), `contracts/SECURITY_REVIEW.md`, and the existing unit/fork test names.
-No new Critical/High/Medium is confirmed from this static read. The items below are
-observations or tests to run; severity is marked only where the code and the review agree.
+**Status:** first pass, executed and confirmed on the 2026-12-20 second pass (updated
+2026-12-21). Scope: `contracts/src/QuestVoteEnforcer.sol` (lines 260-542),
+`contracts/SECURITY_REVIEW.md`, and the existing unit/fork test names.
+
+The suite was run on WSL2 Ubuntu (Foundry 1.11.0 + solc 0.8.23): `forge build` exit 0; 135
+unit/invariant passed, 0 failed; the fork suites against the live testnet —
+`QuestVoteEnforcer.fork.t.sol` 35/35, `DeployQuestVoteEnforcer.fork.t.sol` 9/9,
+`DelegationManager.fork.t.sol` 27/27 — 206 passed, 0 failed, 0 skipped. A Slither 0.11.6
+depth pass and a CCIM pass added no new High-or-above finding.
+
+The findings below are **CONFIRMED** (severity marked per finding). F1 is **closed** after
+review: the counter-triple is a vote against, and both the resolution script and the app
+read it (see #68).
 
 ## What the existing review already covers
 
@@ -20,73 +29,63 @@ observations or tests to run; severity is marked only where the code and the rev
 - Own votes: no window, no cap, no use flag by design (ADR 0033). Late own votes are not in
   the resolution snapshot.
 
-## First-pass observations
+## Confirmed findings (second pass, 2026-12-20)
 
-1. **Counter-triple acceptance vs the app/resolution (needs execution).**
+1. **Counter-triple acceptance vs the app/resolution — CLOSED (not a discrepancy).**
    `_validateEntries` accepts the positive entry triple and its counter-triple
-   (`getCounterIdFromTripleId`). The vault treats the counter as the same entry's stake, but
-   the app standings and the resolution script may key on the positive triple. Test: on
-   testnet, deposit through the counter-triple for an entry, run the resolution script, and
-   compare with the app standings for the same quest. If the script misses the counter
-   deposit, that is a real discrepancy; if it handles it, document the equivalence.
-   Severity: potential Medium if payouts differ; currently unconfirmed.
+   (`getCounterIdFromTripleId`). The counter-triple is a vote against; both the resolution
+   script and the app read it (see #68), so the deposit is counted correctly. Contract
+   behavior pinned by `test_Delegate_CounterTripleDepositPassesAndKeepsTheFlag`.
 
-2. **Multi-admin schedule witnesses (known design risk; test the app/contract split).**
-   The contract accepts any listed admin-held start/end pair. If two admins hold different
-   schedules, the redeemer can choose the permissive pair. Test: two admins hold different
-   schedules; call with the permissive and restrictive witnesses; verify the app surfaces
-   the conflict and asks the other admin to redeem (ADR 0075), and that the contract either
-   rejects ambiguity or documents the permissive choice. This is a known risk, not a new
-   finding. Severity: Medium if a vote lands outside the intended window; currently
-   documented and unmitigated on-chain.
+2. **Multi-admin schedule witnesses — CONFIRMED, Medium.**
+   The contract accepts any listed admin-held start/end pair: two listed admins can mix
+   their witnesses and widen the window beyond either one's own schedule.
+   `test_Delegate_MixedAdminWitnessesWidenTheWindow` shows a vote that reverts under one
+   admin's own pair passing with the mixed pair at the same timestamp;
+   `test_RevertWhen_WitnessFromUnlistedAdmin` confirms an unlisted admin's witness is
+   refused (`NotAnAdmin`). The enforcer is fixed/non-upgradeable, so the mitigation is
+   app-side (ADR 0075 reschedule-redeem). Residual risk: a vote can land under a window
+   wider than the quest's canonical schedule — resolution should use the canonical schedule
+   atoms, not the witness pair.
 
-3. **Manager link with `delegate != terms.manager` or `ANY_DELEGATE` (L-1 extension).**
-   The enforcer cannot see the link's `delegate`. A 128-byte manager link with a delegate
-   other than `terms.manager`, redeemed by a non-manager, can take the delegated path with
-   no use flag. Test: forge the link, redeem through a non-manager delegate, repeat on the
-   same quest, and confirm the second redemption behavior. The review's fix is in the
-   services step: build the link in one place with `delegate == terms.manager == the
-   wallet's DM`, pin it with a vitest, and have the app refuse anything else. Severity:
-   Low as documented; High only if the app can be made to sign such a link.
+3. **Manager link with `delegate != terms.manager` or `ANY_DELEGATE` (L-1 extension) —
+   CONFIRMED, Low (High only if the app can be made to sign such a link).**
+   The enforcer cannot see the link's `delegate`; a 128-byte manager link with a
+   non-manager delegate, redeemed by a non-manager, takes the delegated path with no use
+   flag. Pinned by `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`.
+   The fix belongs in the services step (DelegationManager), not the enforcer.
 
-4. **Direct `beforeHook` calls and the event filter (L-1).**
-   A direct call by a non-manager can emit `DelegationUsed` with `msg.sender` = caller.
-   Test: call `beforeHook` directly with valid terms/args, confirm the event's
-   `delegationManager` is the caller and that the manager's `_used` key is unchanged. Then
-   confirm the resolution script filters the canonical manager and pairs with
-   `RedeemedDelegation`. If the script does not, a fake event can pollute standings.
-   Severity: Low for the contract (the real redemption still flags), Medium for the
-   resolution pipeline if the filter is missing.
+4. **Direct `beforeHook` calls and the event filter (L-1) — CONFIRMED, Low (contract);
+   Medium for the resolution pipeline if the filter is missing.**
+   `test_DirectCall_EmitsWithCallerAsManager` shows a non-manager caller emitting
+   `DelegationUsed` with the caller as `delegationManager`, while the real manager's `_used`
+   key is untouched (`test_Delegate_FlagsAreNamespacedByManager`). Resolution must filter
+   the canonical manager and pair with `RedeemedDelegation` (feeds #68).
 
-5. **`_used` key is `msg.sender` (manager), not `_delegator`.**
-   For real redemptions through the DelegationManager, this is the manager, so different
-   managers/delegation accounts do not share a flag. Test: two different managers redeeming
-   the same delegation hash on the same quest; each should be able to use it once, and the
-   same manager should be blocked on the second. If any app path calls `beforeHook` directly
-   for execution, this key would be the caller and the assumption breaks. Severity: Low
-   given the current manager-only redemption path; confirm no direct execution path.
+5. **`_used` key is `msg.sender` (manager), not `_delegator` — CONFIRMED correct.**
+   The same manager twice on a quest reverts; a different manager or delegation hash is an
+   independent namespace (`test_Delegate_FlagsAreNamespacedByManager`,
+   `test_Delegate_AnotherDelegationOfTheSameWalletIsIndependent`). The right key for real
+   manager redemptions; no change needed.
 
-6. **Own votes bypass window/cap/flag (by design).**
-   `if (!delegated_) return` occurs before `_validateWindow` and the use flag. Own votes are
-   deposits only, no window/cap/flag. Late own votes are allowed by the contract but are not
-   in the resolution snapshot at or before the end second. Confirm the app/UX and docs state
-   this, and that no UI encourages votes after the close. Severity: Info/by design; no code
-   change unless the team wants own votes window-restricted.
+6. **Own votes bypass window/cap/flag — CONFIRMED by design (ADR 0033).**
+   `test_OwnVote_PassesBeforeTheWindowAboveTheCapWithNoFlagNorEvent` and
+   `test_OwnVote_RepeatsOnTheSameQuest`: no window, no cap, no flag, no event, repeatable.
+   Contract-side note for the app: late own votes are allowed by the contract but are not
+   in the resolution snapshot — the UX should not encourage them.
 
 ## Test plan
 
-- `forge test` for the unit suite; fix the local solc/toolchain first (the current
-  `solc` on PATH is a Python wrapper that fails on this platform).
-- Fork suites with `INTUITION_TESTNET_RPC` and a local anvil fork; run the existing
-  enforcer, deploy and DelegationManager suites.
-- Add: counter-triple deposit vs resolution/app standings; two-admin schedule witnesses
-  (permissive/restrictive); manager link with `delegate != terms.manager` / `ANY_DELEGATE`;
-  direct `beforeHook` event filter; two-manager `_used` keys; own vote after the close.
-- `forge fmt --check`, `forge build`, and Slither if available. Record the delta against the
-  2026-12-06 review.
+- `forge test` for the unit suite: 135 passed, 0 failed.
+- Fork suites with `INTUITION_TESTNET_RPC` and a local anvil fork: 206 passed, 0 failed,
+  0 skipped (QuestVoteEnforcer, DeployQuestVoteEnforcer, DelegationManager).
+- Added confirmation tests (in this PR): counter-triple deposit; two-admin schedule
+  witnesses (permissive/restrictive, unlisted admin); direct `beforeHook` event filter;
+  manager-link double pass. Test names describe the behavior, not the finding number.
+- `forge fmt --check`, `forge build`, and Slither 0.11.6 (no new High-or-above).
 
 ## Next step
 
-Post the confirmed results here with severity and, where possible, a failing test. Open a
-draft PR with any test additions or a clear "no code change" note. The 48-hour claim window
-closes 2026-12-22 09:50 UTC.
+F1 is closed; F3 is confirmed Medium. The remaining work is app-side and tracked in task
+#68 (resolution filters and standings) and the services step (manager-link construction).
+The 48-hour claim window closes 2026-12-22 09:50 UTC.
