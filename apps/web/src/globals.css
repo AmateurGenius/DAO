@@ -18,7 +18,11 @@
    clipped label off-centers the icon. The 4rem rail leaves 48 px between its
    8 px paddings; square the buttons to that column and center their icons.
    The TooltipTrigger around a linked menu button takes over its data-slot, so
-   target the button itself, not the slot. */
+   target the button itself, not the slot.
+
+   Wave UI has the same sizing in its own icon mode, reported at
+   https://github.com/wavedotso/wave-ui/issues/43; drop this block once a
+   release squares and centers the button. */
 [data-slot="sidebar"][data-collapsible="icon"]
   [data-slot="sidebar-menu-item"]
   > :is(a, button) {
