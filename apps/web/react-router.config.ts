@@ -33,8 +33,16 @@ export default {
   // The docs (ADR 0099) are pre-rendered to static HTML at build time, so
   // production serves them as static files; react-router-serve already serves
   // build/client statically, ahead of the request handler. The app's own pages
-  // stay server-rendered. Concurrency keeps the pre-render quick.
-  prerender: { paths: () => docsUrls(), concurrency: 4 },
+  // stay server-rendered. `timeout` and `retryCount` are not in React Router's
+  // prerender type yet, but the build honours them: a CI or Docker host can be
+  // slower than the 10s-per-request default assumes, so each request gets more
+  // room and transient failures are retried.
+  prerender: {
+    paths: () => docsUrls(),
+    concurrency: 4,
+    timeout: 60_000,
+    retryCount: 2,
+  } as Config["prerender"],
   future: {
     // Vite scans every route module when the dev server starts and bundles
     // all their packages then, instead of finding one on a page's first visit
