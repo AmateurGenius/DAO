@@ -1,7 +1,8 @@
 # Proposal: the predicate between domain levels
 
-**Status:** proposal, 2026-12-20. Not accepted. Related: issue #73,
-`spec/plan/dao-delegation-domain.md`, ADR 0031.
+**Status:** proposal, 2026-12-20; updated 2026-12-21 after the team's decision. The
+quest↔Quests and entry↔quest links are decided as `best of`; the Quests→DAO link is still
+open. Related: issue #73, `spec/plan/dao-delegation-domain.md`, ADR 0031.
 
 ## The question
 
@@ -22,7 +23,15 @@ and budget lines are scoped.
 The options seen so far are:
 
 - **A. `best of` everywhere.** Use `best of` for the domain links too.
-- **B. `is part of` for domains, `best of` kept for entries.** Recommended below.
+- **B. `is part of` for domains, `best of` kept for entries.** Not adopted for the lower levels (see the 2026-12-21 decision); retained as the fallback for the Quests→DAO link.
+
+## Decision (2026-12-21)
+
+The team decided to keep `best of` for the quest↔Quests link and the entry↔quest link:
+`(quest, best of, Quests)` and `(entry, best of, quest)`, both checked with `BEST_OF_ID`.
+That settles the two lower levels and needs no new triples for existing quests. The
+Quests→DAO link is still open and is not read by the contract today; the recommendation
+below proposes a predicate for it, with the options argued above.
 
 ## Option A: `best of` everywhere
 
@@ -104,15 +113,32 @@ proxy upgrade does not solve semantic continuity: it keeps the address, not the 
 - Whether the DAO level is `(DAO, of, intuition.box)` or a separate `DAO` atom. The plan
   already fixes the former; this proposal does not change it.
 
-## Recommendation
+## Recommendation (updated 2026-12-21)
 
-Adopt B: `is part of` for domain levels, `best of` for entries. Add `PART_OF_ID`, write a
-new ADR that supersedes ADR 0031 in part, update the domain plan and `inDomain`, backfill
-the triples, and combine the change with the deferred enforcer redeploy/delegation-account
-rework. Test: a delegation on the DAO votes on every quest; on Quests, every quest; on one
-quest, only that quest; a user-created `best of` or `is part of` edge outside the fixed tree
-does not widen scope; an old `best of` link does not grant domain scope; and a delegation
-signed before the change is re-checked under the new semantics.
+The team's 2026-12-21 decision settles the two lower levels as `best of`
+(`(quest, best of, Quests)`, `(entry, best of, quest)`), so no new triples are needed there.
+
+The Quests→DAO link is still open. It is not read by the enforcer today, so it is not
+blocking, but it should be fixed before the link is used for scope. Recommendation:
+**`is domain of`** — `(Quests, is domain of, DAO)`.
+
+Why `is domain of` over the alternatives:
+
+- It names the concept the feature already uses: a delegation is scoped to a *domain*.
+- It reads correctly in the containment direction, unlike `best of` (a contest).
+- It stays distinct from the generic `is part of`, leaving `is part of` free for later
+  values and budget lines that are parts of a quest or domain.
+- `is area of` is vaguer; `is governed by` asserts an authority relation the graph does not
+  make. `is part of` is the safe fallback if the team prefers one generic containment
+  predicate everywhere (see Option B).
+
+Whichever name is chosen: add it as a new immutable (`DOMAIN_OF_ID` or `PART_OF_ID`), write a
+short ADR that supersedes ADR 0031 in part, update `spec/plan/dao-delegation-domain.md` and
+`inDomain`, backfill the Quests→DAO triple, and combine the change with the deferred enforcer
+redeploy/delegation-account rework. Tests: a delegation on the DAO votes on every quest; on a
+domain, every quest under it; on one quest, only that quest; a user-created edge outside the
+fixed tree does not widen scope; and a delegation signed before the change is re-checked
+under the new semantics.
 
 ## Open questions
 
