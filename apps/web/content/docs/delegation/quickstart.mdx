@@ -4,7 +4,10 @@ description: The one-time setup, scoping your voice, and the first delegation ch
 ---
 
 <Facts>
-  <Fact value="under 5 min" label="start to first delegated stake, measured 2026-12-20" />
+  <Fact
+    value="under 5 min"
+    label="start to first delegated stake, measured 2026-12-20"
+  />
   <Fact value="4" label="wallet popups, once in a lifetime" />
   <Fact value="0" label="popups afterwards: scope, save, revoke, vote, cast" />
 </Facts>
@@ -102,23 +105,23 @@ or re-split your voice at any time, with no popup.
 
 ## If something goes wrong
 
-| Situation | What to do |
-| --- | --- |
-| Stopped halfway through the setup | Run it again: steps already done are skipped. |
-| New device, or you cleared the site's data | The browser key belongs to one browser. Add this browser (two popups) or follow [revoke and recover](/docs/delegation/revoke-and-recover). |
-| A delegate you no longer trust | Revoke them in **My delegates** — no popup — or vote yourself: your vote has the last word. |
-| The budget runs out | Top it up (one popup); until then the delegate's stakes are refused, nothing is lost. |
-| A voice arrives after you saved your delegates | It waits in **Voices I carry** until you pass it on; until then the carrier casts it itself. |
+| Situation                                      | What to do                                                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stopped halfway through the setup              | Run it again: steps already done are skipped.                                                                                              |
+| New device, or you cleared the site's data     | The browser key belongs to one browser. Add this browser (two popups) or follow [revoke and recover](/docs/delegation/revoke-and-recover). |
+| A delegate you no longer trust                 | Revoke them in **My delegates** — no popup — or vote yourself: your vote has the last word.                                                |
+| The budget runs out                            | Top it up (one popup); until then the delegate's stakes are refused, nothing is lost.                                                      |
+| A voice arrives after you saved your delegates | It waits in **Voices I carry** until you pass it on; until then the carrier casts it itself.                                               |
 
 ## The time, measured
 
 One delegation chain, start to finish, testnet 13579, 2026-12-20:
 
-| Side | What it covers | Time |
-| --- | --- | --- |
-| Browser (once) | connect, set up the accounts, sign the delegation | 1–3 min |
-| Delegate side | authority check + simulation (~6 s), broadcast (9 s), on-chain + indexer verification (~3 s) | ~18 s |
-| **Total, start to first delegated stake** | | **~2–4 min** |
+| Side                                      | What it covers                                                                               | Time         |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- | ------------ |
+| Browser (once)                            | connect, set up the accounts, sign the delegation                                            | 1–3 min      |
+| Delegate side                             | authority check + simulation (~6 s), broadcast (9 s), on-chain + indexer verification (~3 s) | ~18 s        |
+| **Total, start to first delegated stake** |                                                                                              | **~2–4 min** |
 
 The delegation itself was verified on chain and in the indexer: 0.01 tTRUST staked
 on an entry, shares credited to the delegator's wallet, exactly the simulated amount.
