@@ -1,4 +1,4 @@
-# 0111 - The manifest names the enforcer's proxy, the DAO level, the Timelock and the pauser
+# 0111 — The manifest names the enforcer's proxy, the DAO level, the Timelock and the pauser
 
 **Status:** Proposed (Claude, 2026-12-22)
 **Date:** 2026-12-22

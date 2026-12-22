@@ -304,6 +304,10 @@ export function buildRelay(
   assertDelegate(next, [carrier, terms.wallet]);
 
   const domain = domainId ?? terms.domainId;
+  // Without a DAO level the text is kept as it is. Both texts keep "narrows the
+  // collection", which packages/core/scripts/scenarios-testnet.ts and
+  // scenarios-rules.fork.test.ts (beside this file) match; neither runs in CI,
+  // so a new wording would break them unseen.
   if (!keepsOrNarrows(config, terms.domainId, domain))
     throw new Error(
       config.daoId === null
