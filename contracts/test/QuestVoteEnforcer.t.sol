@@ -777,6 +777,26 @@ contract QuestVoteEnforcerTest is Test {
         assertTrue(enforcer.isAdmin(otherAdmin));
     }
 
+    function test_RevertWhen_TransferOwnershipByNonOwner() public {
+        address next = makeAddr("nextOwner");
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, otherAdmin));
+        vm.prank(otherAdmin);
+        enforcer.transferOwnership(next);
+        assertEq(enforcer.owner(), enforcerOwner);
+        assertEq(enforcer.pendingOwner(), address(0));
+    }
+
+    function test_RevertWhen_AcceptOwnershipByNotPendingOwner() public {
+        address next = makeAddr("nextOwner");
+        vm.prank(enforcerOwner);
+        enforcer.transferOwnership(next);
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, otherAdmin));
+        vm.prank(otherAdmin);
+        enforcer.acceptOwnership();
+        assertEq(enforcer.owner(), enforcerOwner);
+        assertEq(enforcer.pendingOwner(), next);
+    }
+
     ////////////////////////////// Decoding //////////////////////////////
 
     function test_GetTermsInfo_DecodesTerms() public view {
