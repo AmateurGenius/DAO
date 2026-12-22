@@ -4,8 +4,8 @@
 #   ERC-7201 namespaces. A difference means a version declared storage outside them.
 # - QuestVoteEnforcerStorage.json, the members of its namespaced struct, with their slots,
 #   offsets and types, read through test/utils/QuestVoteEnforcerLayoutProbe.sol, since the
-#   enforcer's own layout cannot show a namespace. A version may only append members after
-#   `used`: a moved, retyped or removed member would read another version's data.
+#   enforcer's own layout cannot show a namespace. A version may only append members after the
+#   last one: a moved, retyped or removed member would read another version's data.
 # AST ids and source paths are stripped, so a baseline changes only with the layout.
 #
 # Usage, from anywhere: contracts/storage-layout/check.sh (exits 1 and prints the diff on drift).

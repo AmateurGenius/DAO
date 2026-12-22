@@ -27,7 +27,7 @@ retype or remove a member of `QuestVoteEnforcerStorage`.
 - `contracts/storage-layout/check.sh` regenerates both, strips AST ids and source paths, and
   diffs them with the baselines; it exits 1 on any difference. It is the one command for CI to
   run; wiring it into CI is a separate change.
-- **Append-only, in review**: a version may add members after `used`, which the diff shows as
+- **Append-only, in review**: a version may add members after the last one, which the diff shows as
   added lines and a larger struct. A changed or removed line in either baseline, or a changed
   assertion of the slot test, blocks the upgrade.
 - **The namespace**: a Foundry test recomputes the ERC-7201 slot from the id and reads each

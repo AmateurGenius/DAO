@@ -1473,7 +1473,7 @@ It asked for pause and upgrade actions in the invariant campaign, which now has 
    `reinitializer(n)` that also refuses any caller but the Timelock, as the V2 mock's
    `initializeV2` does; `_authorizeUpgrade` stays the Timelock's.
 2. Check it: `forge test`, `forge coverage`, `storage-layout/check.sh`, whose diff may only add
-   members after `used`, the layout test extended to the appended members with its existing
+   members after the last one, the layout test extended to the appended members with its existing
    assertions unchanged, `slither-check-upgradeability` against the live implementation, and the
    fork suites. Before the first upgrade, add a fork test that writes every member on the
    deployed proxy, upgrades it through the Timelock and reads every member back: the mocks share

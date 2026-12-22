@@ -100,7 +100,9 @@ contract QuestVoteEnforcer is
     ///        `beforeHook` (spec ADR 0122): the canonical v1.3.0 one on 13579 and 1155.
     /// @param daoId The DAO level: the term id of the triple `(DAO, of, intuition.box)` (spec ADR 0112).
     /// @param collectionId The quests level: the collection atom every voted quest belongs to.
-    /// @param bestOfId The `best of` predicate atom.
+    /// @param bestOfId The `best of` predicate atom: `(entry, best of, quest)` is an entry of the quest.
+    /// @param subdomainOfId The `is subdomain of` predicate atom: `(quest, is subdomain of,
+    ///        collection)` makes a quest one of the quests (spec ADR 0134).
     /// @param startsOnId The `starts_on` predicate atom.
     /// @param endsOnId The `ends_on` predicate atom.
     /// @param delegateOpens Seconds after a quest's start before delegates may vote.
@@ -111,6 +113,7 @@ contract QuestVoteEnforcer is
         bytes32 daoId;
         bytes32 collectionId;
         bytes32 bestOfId;
+        bytes32 subdomainOfId;
         bytes32 startsOnId;
         bytes32 endsOnId;
         uint64 delegateOpens;
@@ -118,14 +121,15 @@ contract QuestVoteEnforcer is
     }
 
     /// @notice Every piece of the enforcer's own state, in one ERC-7201 namespace of the proxy (spec
-    ///         ADR 0114). Append-only: a later version adds members after `used` and never moves,
-    ///         retypes or removes one, so the settings, the roles, the admins and the use flags
-    ///         survive every upgrade. Slots from `STORAGE_LOCATION`: 0 `multiVault`, 1 `daoId`, 2
-    ///         `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens` (bytes
-    ///         0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`, 10
-    ///         `used`, 11 `delegationManager`, appended after `used` (spec ADR 0122) as every later
-    ///         member is (pinned by `storage-layout/QuestVoteEnforcerStorage.json` and
-    ///         `test/QuestVoteEnforcer.layout.t.sol`, spec ADR 0118).
+    ///         ADR 0114). Append-only: a later version adds members after the last one and never
+    ///         moves, retypes or removes one, so the settings, the roles, the admins and the use
+    ///         flags survive every upgrade. Slots from `STORAGE_LOCATION`: 0 `multiVault`, 1 `daoId`,
+    ///         2 `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens`
+    ///         (bytes 0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`,
+    ///         10 `used`, then the members appended since: 11 `delegationManager` (spec ADR 0122)
+    ///         and 12 `subdomainOfId` (spec ADR 0134) (pinned by
+    ///         `storage-layout/QuestVoteEnforcerStorage.json` and `test/QuestVoteEnforcer.layout.t.sol`,
+    ///         spec ADR 0118).
     /// @custom:storage-location erc7201:intuition-box.storage.QuestVoteEnforcer
     struct QuestVoteEnforcerStorage {
         IMultiVault multiVault;
@@ -142,6 +146,7 @@ contract QuestVoteEnforcer is
         mapping(address delegationManager => mapping(bytes32 delegationHash => mapping(bytes32 questId => bool used)))
             used;
         IDelegationManager delegationManager;
+        bytes32 subdomainOfId;
     }
 
     ////////////////////////////// Custom errors //////////////////////////////
@@ -176,7 +181,8 @@ contract QuestVoteEnforcer is
     error ArgsLengthMismatch(uint256 entries, uint256 termIds);
     /// @notice The term id is neither `(entry, best of, quest)` nor its counter-triple.
     error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId);
-    /// @notice `(quest, best of, collection)` does not exist (spec ADR 0008).
+    /// @notice `(quest, is subdomain of, collection)` does not exist: the quest is not one of the
+    ///         quests, as a proposal no admin has scheduled is not (spec ADRs 0008, 0134).
     error QuestNotInCollection(bytes32 questId);
     /// @notice The domain is neither the DAO (depth 0), the collection (depth 1) nor the quest voted
     ///         on (depth 2) (spec ADR 0112).
@@ -332,7 +338,8 @@ contract QuestVoteEnforcer is
         if (address(_config.delegationManager).code.length == 0) revert NoCodeAt(address(_config.delegationManager));
         if (
             _config.daoId == bytes32(0) || _config.collectionId == bytes32(0) || _config.bestOfId == bytes32(0)
-                || _config.startsOnId == bytes32(0) || _config.endsOnId == bytes32(0)
+                || _config.subdomainOfId == bytes32(0) || _config.startsOnId == bytes32(0)
+                || _config.endsOnId == bytes32(0)
         ) revert ZeroTermId();
         uint256 count_ = _initialAdmins.length;
         if (count_ > MAX_INITIAL_ADMINS) revert TooManyAdmins(count_, MAX_INITIAL_ADMINS);
@@ -351,6 +358,7 @@ contract QuestVoteEnforcer is
         $.daoId = _config.daoId;
         $.collectionId = _config.collectionId;
         $.bestOfId = _config.bestOfId;
+        $.subdomainOfId = _config.subdomainOfId;
         $.startsOnId = _config.startsOnId;
         $.endsOnId = _config.endsOnId;
         $.delegateOpens = _config.delegateOpens;
@@ -432,10 +440,17 @@ contract QuestVoteEnforcer is
         collectionId_ = _getStorage().collectionId;
     }
 
-    /// @notice The `best of` predicate atom.
+    /// @notice The `best of` predicate atom: `(entry, best of, quest)` is an entry of the quest.
     /// @return bestOfId_ Its atom id.
     function BEST_OF_ID() external view returns (bytes32 bestOfId_) {
         bestOfId_ = _getStorage().bestOfId;
+    }
+
+    /// @notice The `is subdomain of` predicate atom: a quest is one of the quests when `(quest, is
+    ///         subdomain of, collection)` exists (spec ADR 0134).
+    /// @return subdomainOfId_ Its atom id.
+    function SUBDOMAIN_OF_ID() external view returns (bytes32 subdomainOfId_) {
+        subdomainOfId_ = _getStorage().subdomainOfId;
     }
 
     /// @notice The `starts_on` predicate atom.
@@ -518,8 +533,8 @@ contract QuestVoteEnforcer is
     ///      1..32 terms; a manager link comes from the wallet's voting account (spec ADR 0033);
     ///      every vote deposits only (spec ADR 0129); 5a. the cap (delegated), then the default
     ///      curve, read live, for every vote (spec ADR 0128); 2. each term id is
-    ///      `(entry, best of, quest)` or its counter-triple; 3. the quest is in the collection and
-    ///      the domain; an own vote stops here; 5b. one admin's schedule (both witnesses name the
+    ///      `(entry, best of, quest)` or its counter-triple; 3. the quest is one of the quests
+    ///      (`is subdomain of`, spec ADR 0134) and in the domain; an own vote stops here; 5b. one admin's schedule (both witnesses name the
     ///      same admin, spec ADR 0121) and the window; 5c. the delegation is unused on the quest,
     ///      then marked used. Check 4, the owner's path, is gone (spec ADR 0129): a redeemer equal
     ///      to the wallet is delegated. External calls are view calls to the MultiVault and to the
@@ -716,17 +731,19 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 3: `(quest, best of, collection)` exists (spec ADR 0008), and the domain is the
-    ///      quest (depth 2), the collection (depth 1) or the DAO (depth 0) (spec ADR 0112). No other
-    ///      domain passes, even when a triple links it to the quest, the collection or the DAO:
-    ///      anyone can create such a triple, so it would let a narrow delegation vote on any quest
-    ///      (spec ADR 0031). The predicate between the levels is not read: the three ids are the
-    ///      settings'. Deeper domains wait for an attested path.
+    /// @dev Check 3: `(quest, is subdomain of, collection)` exists (spec ADRs 0008, 0134), so the
+    ///      quest is one of the quests, which a proposal, `(quest, best of, collection)` alone, is
+    ///      not. Then the domain is the quest (depth 2), the collection (depth 1) or the DAO (depth
+    ///      0) (spec ADR 0112). No other domain passes, even when a triple links it to the quest,
+    ///      the collection or the DAO: anyone can create such a triple, so it would let a narrow
+    ///      delegation vote on any quest (spec ADR 0031). The link between the collection and the
+    ///      DAO is not read: the three ids are the settings'. Deeper domains wait for an attested
+    ///      path.
     function _validateDomain(bytes32 _questId, bytes32 _domainId) private view {
         QuestVoteEnforcerStorage storage $ = _getStorage();
         IMultiVault vault_ = $.multiVault;
         bytes32 collectionId_ = $.collectionId;
-        if (!vault_.isTermCreated(vault_.calculateTripleId(_questId, $.bestOfId, collectionId_))) {
+        if (!vault_.isTermCreated(vault_.calculateTripleId(_questId, $.subdomainOfId, collectionId_))) {
             revert QuestNotInCollection(_questId);
         }
         if (_domainId != _questId && _domainId != collectionId_ && _domainId != $.daoId) {

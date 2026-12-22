@@ -15,7 +15,8 @@ import {SafeMock} from "../mocks/SafeMock.sol";
 /// @notice The deploy script's guards and roles on a fork of 13579 (nothing is broadcast: inside a
 ///         test, `vm.startBroadcast` only records). Runs only when `INTUITION_TESTNET_RPC` is set,
 ///         like the fork suite. Ids are the testnet values of spec ADR 0008; testnet has no DAO
-///         triple, so setUp creates one on the fork. Offsets are 3 days / 1 day, the delay 7 days.
+///         triple and no `is subdomain of` atom yet (spec ADR 0134), so setUp creates both on the
+///         fork. Offsets are 3 days / 1 day, the delay 7 days.
 contract DeployQuestVoteEnforcerForkTest is Test {
     IMultiVault internal constant VAULT = IMultiVault(0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91);
     bytes32 internal constant COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
@@ -31,6 +32,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     uint256 internal key;
     address internal deployer;
     bytes32 internal dao;
+    bytes32 internal subdomainOf;
     address internal coFounder = makeAddr("coFounder");
     address internal safe = makeAddr("safe");
     address internal admin1 = makeAddr("questAdmin1");
@@ -57,6 +59,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
             _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: of"),
             _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: intuition.box")
         );
+        subdomainOf = _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: is subdomain of");
     }
 
     function _atom(address creator, string memory data) internal returns (bytes32 id) {
@@ -94,6 +97,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
             daoId: dao,
             collectionId: COLLECTION,
             bestOfId: BEST_OF,
+            subdomainOfId: subdomainOf,
             startsOnId: STARTS_ON,
             endsOnId: ENDS_ON,
             delegateOpens: OPENS,
@@ -119,6 +123,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(e.DAO_ID(), dao);
         assertEq(e.COLLECTION_ID(), COLLECTION);
         assertEq(e.BEST_OF_ID(), BEST_OF);
+        assertEq(e.SUBDOMAIN_OF_ID(), subdomainOf);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
         assertEq(e.ENDS_ON_ID(), ENDS_ON);
         assertEq(e.DELEGATE_OPENS(), OPENS);
@@ -167,6 +172,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.setEnv("DAO_TERM_ID", vm.toString(dao));
         vm.setEnv("COLLECTION_TERM_ID", vm.toString(COLLECTION));
         vm.setEnv("BEST_OF_TERM_ID", vm.toString(BEST_OF));
+        vm.setEnv("SUBDOMAIN_OF_TERM_ID", vm.toString(subdomainOf));
         vm.setEnv("STARTS_ON_TERM_ID", vm.toString(STARTS_ON));
         vm.setEnv("ENDS_ON_TERM_ID", vm.toString(ENDS_ON));
         vm.setEnv("ENFORCER_OWNER_ADDRESS", vm.toString(coFounder));
@@ -178,6 +184,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(e.DELEGATE_OPENS(), OPENS);
         assertEq(e.DELEGATE_CLOSES(), CLOSES);
         assertEq(e.DAO_ID(), dao);
+        assertEq(e.SUBDOMAIN_OF_ID(), subdomainOf);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
         assertEq(e.owner(), coFounder);
         assertEq(e.pauser(), safe);
@@ -242,6 +249,16 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         c.bestOfId = keccak256("not an atom");
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "BEST_OF_TERM_ID", c.bestOfId));
+        script.deploy(key, 13579, c, coFounder, safe, a);
+    }
+
+    function test_RevertWhen_SubdomainOfIsNotAnAtom() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.subdomainOfId = keccak256("not an atom");
+        address[] memory a = _admins();
+        vm.expectRevert(
+            abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "SUBDOMAIN_OF_TERM_ID", c.subdomainOfId)
+        );
         script.deploy(key, 13579, c, coFounder, safe, a);
     }
 

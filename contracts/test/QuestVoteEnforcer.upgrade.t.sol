@@ -60,6 +60,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
     bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
     bytes32 internal bestOf = keccak256("best of");
+    bytes32 internal subdomainOf = keccak256("is subdomain of");
     bytes32 internal startsOn = keccak256("starts_on");
     bytes32 internal endsOn = keccak256("ends_on");
     bytes32 internal quest = keccak256("quest fixture");
@@ -70,7 +71,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         vault = new MockMultiVault();
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
-        vault.setTermCreated(vault.calculateTripleId(quest, bestOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, collection), true);
         entryTriple = vault.calculateTripleId(entry, bestOf, quest);
         _date(startsOn, START);
         _date(endsOn, END);
@@ -97,6 +98,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
             daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
+            subdomainOfId: subdomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,

@@ -77,8 +77,10 @@ contract QuestVoteEnforcerForkTest is Test {
     uint256 internal end;
 
     // Test-only fixture atoms (fork state only); never deployment values. Testnet has no DAO
-    // triple, so the fork creates one.
+    // triple, so the fork creates one, nor an `is subdomain of` atom until the graph script
+    // creates it (spec ADR 0134).
     bytes32 internal dao;
+    bytes32 internal subdomainOf;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal entry1;
@@ -137,6 +139,7 @@ contract QuestVoteEnforcerForkTest is Test {
             _atom(fixtures, "quest-vote-enforcer-fork-fixture: of"),
             _atom(fixtures, "quest-vote-enforcer-fork-fixture: intuition.box")
         );
+        subdomainOf = _atom(fixtures, "quest-vote-enforcer-fork-fixture: is subdomain of");
 
         // The enforcer, as the deploy script builds it on testnet: a 7-day Timelock the Safe
         // proposes and executes through, the Safe as pauser; account 1 is a listed admin.
@@ -156,6 +159,7 @@ contract QuestVoteEnforcerForkTest is Test {
                 daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
+                subdomainOfId: subdomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -169,13 +173,16 @@ contract QuestVoteEnforcerForkTest is Test {
         vm.label(address(enforcer), "QuestVoteEnforcerProxy");
         vm.deal(admin, 10 ether);
 
-        // Two quests in the collection, two entries on `quest`, one on `quest2`.
+        // Two quests of the collection, each a proposal an admin scheduled (spec ADR 0134), two
+        // entries on `quest`, one on `quest2`.
         quest = _atom(fixtures, "quest-vote-enforcer-fork-fixture: quest");
         quest2 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: entry 1");
         entry2 = _atom(fixtures, "quest-vote-enforcer-fork-fixture: entry 2");
         _triple(fixtures, quest, BEST_OF, COLLECTION);
         _triple(fixtures, quest2, BEST_OF, COLLECTION);
+        _triple(fixtures, quest, subdomainOf, COLLECTION);
+        _triple(fixtures, quest2, subdomainOf, COLLECTION);
         triple1 = _triple(fixtures, entry1, BEST_OF, quest);
         triple2 = _triple(fixtures, entry2, BEST_OF, quest);
         quest2Triple = _triple(fixtures, entry1, BEST_OF, quest2);
@@ -613,6 +620,27 @@ contract QuestVoteEnforcerForkTest is Test {
         _redeem(walletB, chain, outside, entry1, exec);
     }
 
+    /// A proposal is not one of the quests until it is filed under them (spec ADR 0134): with
+    /// `(quest, best of, collection)` and an admin's schedule alone the vote is refused; once
+    /// `(quest, is subdomain of, collection)` exists, the same chain votes.
+    function test_Fork_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests() public {
+        _toWindow();
+        address fixtures = makeAddr("fixtureCreator");
+        bytes32 proposal = _atom(fixtures, "quest-vote-enforcer-fork-fixture: proposal");
+        _triple(fixtures, proposal, BEST_OF, COLLECTION);
+        _scheduleBy(admin, proposal, start, end);
+        bytes32 term = _triple(fixtures, entry1, BEST_OF, proposal);
+        Delegation[] memory chain = _chain1(_aToB());
+        bytes memory exec = _depositExec(walletA, term, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        _redeem(walletB, chain, proposal, entry1, exec);
+
+        _triple(fixtures, proposal, subdomainOf, COLLECTION);
+        uint256 before = VAULT.getShares(walletA, term, curveId);
+        _redeem(walletB, chain, proposal, entry1, exec);
+        assertGt(VAULT.getShares(walletA, term, curveId), before, "the scheduled quest did not vote");
+    }
+
     /// A relay narrows the DAO level to the collection: still every quest.
     function test_Fork_DaoRelay_NarrowedToTheCollectionVotesOnEveryQuest() public {
         _toWindow();
@@ -689,7 +717,7 @@ contract QuestVoteEnforcerForkTest is Test {
     function test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter() public {
         address fixtures = makeAddr("fixtureCreator");
         bytes32 longQuest = _atom(fixtures, "quest-vote-enforcer-fork-fixture: long quest");
-        _triple(fixtures, longQuest, BEST_OF, COLLECTION);
+        _triple(fixtures, longQuest, subdomainOf, COLLECTION);
         bytes32 longTriple1 = _triple(fixtures, entry1, BEST_OF, longQuest);
         bytes32 longTriple2 = _triple(fixtures, entry2, BEST_OF, longQuest);
         // Started 3 days ago, ends in 14: the window stays open for 13 days.
@@ -1018,7 +1046,7 @@ contract QuestVoteEnforcerForkTest is Test {
     /// on it, so it does not count (ADR 0002: an admin holds it): scheduling must stake.
     function test_Fork_RevertWhen_AdminCreatedTheScheduleWithoutStaking() public {
         bytes32 quest3 = _atom(admin, "quest-vote-enforcer-fork-fixture: quest 3");
-        _triple(admin, quest3, BEST_OF, COLLECTION);
+        _triple(admin, quest3, subdomainOf, COLLECTION);
         bytes32 term = _triple(admin, entry1, BEST_OF, quest3);
         bytes32 startAtom = _atom(admin, vm.toString(start));
         bytes32 startTriple = _triple(admin, quest3, STARTS_ON, startAtom);

@@ -142,9 +142,15 @@
           "offset": 0,
           "slot": "11",
           "type": "t_contract(IDelegationManager)"
+        },
+        {
+          "label": "subdomainOfId",
+          "offset": 0,
+          "slot": "12",
+          "type": "t_bytes32"
         }
       ],
-      "numberOfBytes": "384"
+      "numberOfBytes": "416"
     },
     "t_uint64": {
       "encoding": "inplace",

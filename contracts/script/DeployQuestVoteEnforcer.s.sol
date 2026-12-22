@@ -27,7 +27,7 @@ interface ISafe {
 ///         nobody can initialize it first. The Safe is also the pauser. Every key, address and term
 ///         id comes from the environment (`contracts/.env.example`); a missing variable or a failed
 ///         guard stops the script before anything is broadcast, since forge simulates every
-///         transaction first. The five terms must already exist on the vault: no id is invented
+///         transaction first. The six terms must already exist on the vault: no id is invented
 ///         here. The offsets (spec ADR 0008), the delay (spec ADR 0110) and the DelegationManager
 ///         (spec ADR 0122) are the same on every chain, so they are constants, not inputs.
 contract DeployQuestVoteEnforcer is Script {
@@ -84,6 +84,7 @@ contract DeployQuestVoteEnforcer is Script {
             daoId: vm.envBytes32("DAO_TERM_ID"),
             collectionId: vm.envBytes32("COLLECTION_TERM_ID"),
             bestOfId: vm.envBytes32("BEST_OF_TERM_ID"),
+            subdomainOfId: vm.envBytes32("SUBDOMAIN_OF_TERM_ID"),
             startsOnId: vm.envBytes32("STARTS_ON_TERM_ID"),
             endsOnId: vm.envBytes32("ENDS_ON_TERM_ID"),
             delegateOpens: DELEGATE_OPENS,
@@ -125,6 +126,7 @@ contract DeployQuestVoteEnforcer is Script {
         // `isAtom` also refuses triple ids and unknown ids.
         if (!vault.isAtom(config.collectionId)) revert NotAnAtom("COLLECTION_TERM_ID", config.collectionId);
         if (!vault.isAtom(config.bestOfId)) revert NotAnAtom("BEST_OF_TERM_ID", config.bestOfId);
+        if (!vault.isAtom(config.subdomainOfId)) revert NotAnAtom("SUBDOMAIN_OF_TERM_ID", config.subdomainOfId);
         if (!vault.isAtom(config.startsOnId)) revert NotAnAtom("STARTS_ON_TERM_ID", config.startsOnId);
         if (!vault.isAtom(config.endsOnId)) revert NotAnAtom("ENDS_ON_TERM_ID", config.endsOnId);
         // `getVaultType` reverts on an unknown id, so it is read only once the term exists.
@@ -166,6 +168,8 @@ contract DeployQuestVoteEnforcer is Script {
         console2.log("pauser", deployment.enforcer.pauser());
         console2.log("DAO id");
         console2.logBytes32(deployment.enforcer.DAO_ID());
+        console2.log("is subdomain of id");
+        console2.logBytes32(deployment.enforcer.SUBDOMAIN_OF_ID());
         console2.log("MultiVault", address(vault));
         console2.log("DelegationManager", address(deployment.enforcer.DELEGATION_MANAGER()));
         console2.log("owner", owner);

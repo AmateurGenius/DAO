@@ -25,7 +25,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
     bytes32 internal constant PAUSABLE = 0xcd5ed15c6e187e77e9aee88184c21f4f2182ab5827cb3b7e07fbedcd63f03300;
     bytes32 internal constant INITIALIZABLE = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
     /// The number of slots `QuestVoteEnforcerStorage` takes from `NAMESPACE`.
-    uint256 internal constant MEMBER_SLOTS = 12;
+    uint256 internal constant MEMBER_SLOTS = 13;
 
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -57,6 +57,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
                 daoId: dao,
                 collectionId: collection,
                 bestOfId: keccak256("best of"),
+                subdomainOfId: keccak256("is subdomain of"),
                 startsOnId: keccak256("starts_on"),
                 endsOnId: keccak256("ends_on"),
                 delegateOpens: OPENS,
@@ -121,6 +122,11 @@ contract QuestVoteEnforcerLayoutTest is Test {
     /// The DelegationManager setting (spec ADR 0122) is appended after `used`, at offset 11.
     function test_Layout_DelegationManagerIsAppendedAtOffset11() public view {
         assertEq(_at(11), _word(delegationManager), "delegationManager");
+    }
+
+    /// The `is subdomain of` setting (spec ADR 0134) is appended after `delegationManager`, at offset 12.
+    function test_Layout_SubdomainOfIsAppendedAtOffset12() public view {
+        assertEq(_at(12), keccak256("is subdomain of"), "subdomainOfId");
     }
 
     /// The OpenZeppelin parents keep their state in their own namespaces.

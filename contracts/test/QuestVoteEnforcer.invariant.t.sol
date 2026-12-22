@@ -293,6 +293,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     function setUp() public {
         MockMultiVault vault = new MockMultiVault();
         bytes32 bestOf = keccak256("best of");
+        bytes32 subdomainOf = keccak256("is subdomain of");
         bytes32 dao = keccak256("(DAO, of, intuition.box)");
         bytes32 collection = keccak256("Intuition.box Quest");
         bytes32 startsOn = keccak256("starts_on");
@@ -312,6 +313,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
                 daoId: dao,
                 collectionId: collection,
                 bestOfId: bestOf,
+                subdomainOfId: subdomainOf,
                 startsOnId: startsOn,
                 endsOnId: endsOn,
                 delegateOpens: OPENS,
@@ -325,7 +327,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
 
         bytes32[2] memory quests = [keccak256("quest 1"), keccak256("quest 2")];
         for (uint256 i; i < 2; ++i) {
-            vault.setTermCreated(vault.calculateTripleId(quests[i], bestOf, collection), true);
+            vault.setTermCreated(vault.calculateTripleId(quests[i], subdomainOf, collection), true);
             _date(vault, quests[i], startsOn, START, admin);
             _date(vault, quests[i], endsOn, END, admin);
         }

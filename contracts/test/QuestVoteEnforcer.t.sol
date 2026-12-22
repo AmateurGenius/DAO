@@ -63,6 +63,8 @@ contract QuestVoteEnforcerTest is Test {
     bytes32 internal constant OTHER_HASH = keccak256("other delegation hash");
 
     bytes32 internal bestOf = keccak256("best of");
+    /// `(quest, is subdomain of, collection)` makes a quest one of the quests (ADR 0134).
+    bytes32 internal subdomainOf = keccak256("is subdomain of");
     /// The DAO level, the triple `(DAO, of, intuition.box)` (ADR 0112); the mock treats it as opaque.
     bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
@@ -92,10 +94,11 @@ contract QuestVoteEnforcerTest is Test {
         implementation = new QuestVoteEnforcer();
         enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
 
-        // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also in `topic`.
-        vault.setTermCreated(vault.calculateTripleId(quest, bestOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(otherQuest, bestOf, collection), true);
-        vault.setTermCreated(vault.calculateTripleId(quest, bestOf, topic), true);
+        // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also a
+        // subdomain of `topic`.
+        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(otherQuest, subdomainOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(quest, subdomainOf, topic), true);
         tripleA = vault.calculateTripleId(entryA, bestOf, quest);
         tripleB = vault.calculateTripleId(entryB, bestOf, quest);
         counterA = vault.getCounterIdFromTripleId(tripleA);
@@ -115,6 +118,7 @@ contract QuestVoteEnforcerTest is Test {
             daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
+            subdomainOfId: subdomainOf,
             startsOnId: startsOn,
             endsOnId: endsOn,
             delegateOpens: OPENS,
@@ -323,6 +327,7 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(enforcer.DAO_ID(), dao);
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
+        assertEq(enforcer.SUBDOMAIN_OF_ID(), subdomainOf);
         assertEq(enforcer.STARTS_ON_ID(), startsOn);
         assertEq(enforcer.ENDS_ON_ID(), endsOn);
         assertEq(enforcer.DELEGATE_OPENS(), OPENS);
@@ -440,6 +445,12 @@ contract QuestVoteEnforcerTest is Test {
     function test_RevertWhen_InitializeBestOfIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.bestOfId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function test_RevertWhen_InitializeSubdomainOfIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.subdomainOfId = bytes32(0);
         _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
@@ -1126,6 +1137,16 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// Entries keep `best of` (ADR 0134): `(entry, is subdomain of, quest)` is no entry.
+    function test_RevertWhen_TermLinksTheEntryBySubdomainOf() public {
+        _toWindow();
+        bytes32 term = vault.calculateTripleId(entryA, subdomainOf, quest);
+        vault.setTermCreated(term, true);
+        bytes memory exec = _deposit(wallet, term, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAQuestEntry.selector, term, entryA, quest));
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
     function testFuzz_RevertWhen_TermIsArbitrary(bytes32 termId) public {
         vm.assume(termId != tripleA && termId != counterA);
         _toWindow();
@@ -1147,6 +1168,33 @@ contract QuestVoteEnforcerTest is Test {
         bytes memory exec = _deposit(wallet, _scheduleOutsideQuest(), STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
         _hook(_termsWith(outsideQuest, CAP), _args(outsideQuest, entryA), exec, delegate);
+    }
+
+    /// A proposal, `(quest, best of, collection)` alone, is not one of the quests: it becomes one
+    /// when an admin schedules it and the app creates `(quest, is subdomain of, collection)`
+    /// (ADR 0134). Its schedule alone opens nothing.
+    function test_Delegate_AProposalVotesOnlyOnceItIsASubdomainOfTheQuests() public {
+        _toWindow();
+        bytes32 proposal = keccak256("proposal fixture");
+        vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
+        _schedule(proposal, START, END, admin);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
+        bytes memory args = _args(proposal, entryA);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        _hook(_terms(), args, exec, delegate);
+
+        vault.setTermCreated(vault.calculateTripleId(proposal, subdomainOf, collection), true);
+        _hook(_terms(), args, exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, proposal));
+    }
+
+    /// The owner's own vote meets the same rule: no vote through the enforcer reaches a proposal.
+    function test_RevertWhen_OwnVoteIsOnAProposal() public {
+        bytes32 proposal = keccak256("proposal fixture");
+        vault.setTermCreated(vault.calculateTripleId(proposal, bestOf, collection), true);
+        bytes memory exec = _deposit(wallet, vault.calculateTripleId(entryA, bestOf, proposal), STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, proposal));
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(proposal, entryA), exec, va, dm);
     }
 
     /// A manager link scoped to one quest: the owner's own votes there. The delegated twin is
@@ -1216,7 +1264,8 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     /// Depth 3 and below are not open (ADRs 0031, 0112): a domain other than the DAO, the
-    /// collection or the quest is refused even when `(quest, best of, domain)` exists.
+    /// collection or the quest is refused even when `(quest, is subdomain of, domain)` exists,
+    /// which anyone can create (ADR 0134).
     function test_RevertWhen_DomainIsATopicHoldingTheQuest() public {
         _toWindow();
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
@@ -1752,7 +1801,7 @@ contract QuestVoteEnforcerTest is Test {
     /// An end earlier than DELEGATE_CLOSES reverts with the window error, never an underflow panic.
     function test_RevertWhen_EndIsBeforeTheClosingOffset() public {
         bytes32 early = keccak256("early quest");
-        vault.setTermCreated(vault.calculateTripleId(early, bestOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(early, subdomainOf, collection), true);
         bytes32 term = vault.calculateTripleId(entryA, bestOf, early);
         _schedule(early, 0, CLOSES - 1, admin);
         vm.warp(OPENS);
@@ -1788,7 +1837,7 @@ contract QuestVoteEnforcerTest is Test {
     /// Schedules a fresh quest of the collection with `[start, end]` held by the admin.
     function _freshQuest(uint256 start, uint256 end) internal returns (bytes32 q, bytes32 term) {
         q = keccak256(abi.encode("window quest", start, end));
-        vault.setTermCreated(vault.calculateTripleId(q, bestOf, collection), true);
+        vault.setTermCreated(vault.calculateTripleId(q, subdomainOf, collection), true);
         term = vault.calculateTripleId(entryA, bestOf, q);
         _schedule(q, start, end, admin);
     }

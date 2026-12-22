@@ -93,6 +93,9 @@ contract DelegationManagerForkTest is Test {
 
     // Testnet has no DAO triple, so the fork creates one (fork state only).
     bytes32 internal dao;
+    // Nor an `is subdomain of` atom until the graph script creates it (spec ADR 0134): a fixture
+    // atom stands in.
+    bytes32 internal subdomainOf;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal entry1;
@@ -128,6 +131,7 @@ contract DelegationManagerForkTest is Test {
             _atom(fixtures, "delegation-manager-fork-fixture: of"),
             _atom(fixtures, "delegation-manager-fork-fixture: intuition.box")
         );
+        subdomainOf = _atom(fixtures, "delegation-manager-fork-fixture: is subdomain of");
 
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
@@ -140,6 +144,7 @@ contract DelegationManagerForkTest is Test {
                 daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
+                subdomainOfId: subdomainOf,
                 startsOnId: STARTS_ON,
                 endsOnId: ENDS_ON,
                 delegateOpens: OPENS,
@@ -156,8 +161,12 @@ contract DelegationManagerForkTest is Test {
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");
         quest2 = _atom(fixtures, "delegation-manager-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "delegation-manager-fork-fixture: entry 1");
+        // Each quest was a proposal, then an admin scheduled it and it became one of the quests
+        // (spec ADR 0134).
         _triple(fixtures, quest, BEST_OF, COLLECTION);
         _triple(fixtures, quest2, BEST_OF, COLLECTION);
+        _triple(fixtures, quest, subdomainOf, COLLECTION);
+        _triple(fixtures, quest2, subdomainOf, COLLECTION);
         triple1 = _triple(fixtures, entry1, BEST_OF, quest);
         quest2Triple = _triple(fixtures, entry1, BEST_OF, quest2);
 

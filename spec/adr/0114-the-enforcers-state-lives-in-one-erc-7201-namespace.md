@@ -24,8 +24,8 @@ enforcer's own state is the settings, the Timelock, the pauser, the admin list a
   `admins`, `used`.
 - The contract declares no storage variable outside it, so `forge inspect QuestVoteEnforcer
   storageLayout` lists none.
-- The struct is append-only: a later version adds members after `used`, and never moves, retypes
-  or removes one.
+- The struct is append-only: a later version adds members after the last one, and never moves,
+  retypes or removes one.
 - The id follows OpenZeppelin's form `<org>.storage.<Contract>`, with the GitHub organization's
   name.
 
