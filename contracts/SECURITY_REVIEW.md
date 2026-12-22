@@ -3,7 +3,10 @@
 > NOTE: the sections up to "The upgradeable enforcer and the DAO level" review the enforcer as it
 > was before spec ADR 0110: no proxy, settings in immutables, two domain levels, a `beforeHook`
 > any caller could run, and schedule witnesses that could name two admins. Where they differ,
-> that section, at the end, describes the enforcer as it is now.
+> that section describes the enforcer as it is now. Spec ADRs 0128-0130 then removed the owner's
+> path, put every vote on the default curve as a deposit, and bounded the manager link with three
+> of the framework's caveats. The last section records that change, and each earlier statement it
+> overturns carries a line saying so.
 
 **Scope:** `src/QuestVoteEnforcer.sol`, `src/interfaces/IMultiVault.sol`,
 `script/DeployQuestVoteEnforcer.s.sol`
@@ -15,7 +18,9 @@ Framework v1.3.0 (`bfbdf979`, OpenZeppelin 5.0.2 inside it), forge-std 1.11.0
 at the end: Slither triage, entry points, maturity scorecard, property review, verdict)
 
 `QuestVoteEnforcer` is the caveat every Quest delegation carries: the self-delegation, voice
-delegations and relays (see "Shared use across relays"). Its state-changing entry points are `beforeHook`, called
+delegations and relays (see "Shared use across relays"; the self-delegation is retired by spec
+ADR 0012, and since spec ADR 0033 the manager link is the root of every chain). Its
+state-changing entry points are `beforeHook`, called
 by a `DelegationManager` before each execution, and `setAdmin`, called by the owner. It holds no
 funds and transfers no value. It replaces the `QuestScope` MVP of closed PR #16 (schedule
 registry, per-wallet cast flag); none of that logic remains.
@@ -32,7 +37,7 @@ therefore compiled to `STATICCALL`:
 | `calculateTripleId(s, p, o)` | each entry; the collection triple; each schedule triple |
 | `getCounterIdFromTripleId(t)` | each entry whose term id is not the positive triple |
 | `isTermCreated(t)` | the collection triple; each schedule atom and triple |
-| `getBondingCurveConfig()` | delegated executions: the default curve |
+| `getBondingCurveConfig()` | delegated executions: the default curve (every vote since spec ADR 0128) |
 | `calculateAtomId(data)` | each schedule witness |
 | `getVaultType(t)` | each schedule triple (after `isTermCreated`, since it reverts on unknown ids) |
 | `getShares(admin, t, curve)` | each schedule triple |
@@ -42,7 +47,8 @@ The only write (the use flag) comes after every read, and nothing is called afte
 execution itself runs after `beforeHook` returns; a redemption (owner path only) pays the
 owner's wallet, which could re-enter `redeemDelegations`, but flags only go from false to true,
 so a nested execution sees the same or stricter state. `setAdmin` makes no external call. No
-`nonReentrant`: clean pass.
+`nonReentrant`: clean pass. Since spec ADR 0129 the enforcer accepts no redemption at all: every
+execution it lets through is a deposit, which pays the wallet nothing.
 
 ### Access control
 
@@ -56,6 +62,9 @@ so a nested execution sees the same or stricter state. `setAdmin` makes no exter
 Owner versus delegate is `_redeemer == terms.wallet`, where `_redeemer` is the
 DelegationManager's `msg.sender` and `wallet` is signed by the delegator. The leaf delegate must
 be `msg.sender` (or `ANY_DELEGATE`), so the owner path is reachable only by the wallet itself.
+Spec ADR 0129 removed the owner path: a vote is either the own vote (the delegation manager a
+manager link names redeems that link, spec ADR 0033) or delegated, and a redeemer equal to the
+wallet is delegated like any other.
 
 ### Who can set a delegation's use flag (griefing)
 
@@ -98,7 +107,8 @@ earlier than `DELEGATE_CLOSES` cannot underflow (`test_RevertWhen_EndIsBeforeThe
   (`InvalidReceiver`).
 - Delegated: deposit only (`DelegateCannotRedeem`), execution value at most `capPerQuest`
   (`CapExceeded`), every paired curve id is the live default (`CurveNotDefault`,
-  `CurveCountMismatch`).
+  `CurveCountMismatch`). Since spec ADRs 0128 and 0129 the deposit-only and curve checks apply to
+  every vote, own votes included; the cap stays a delegated vote's.
 - Constructor: zero vault (`ZeroAddress`), any zero atom id (`ZeroTermId`), more than 16 admins
   (`TooManyAdmins`), a zero or duplicate admin (`ZeroAddress`, `AdminUnchanged`), zero owner
   (`OwnableInvalidOwner`). The offsets are not range-checked in the contract; the deploy script
@@ -144,7 +154,8 @@ default curve and admin shares. The admin list is the trusted input:
   delist the real admins (stops delegated voting). No funds are at risk. Ownership cannot be
   renounced.
 - **Governance changes the default curve**: delegates must use the new one, and schedules held
-  on the old curve stop counting (see "Vault facts relied on").
+  on the old curve stop counting (see "Vault facts relied on"). Since spec ADR 0128 own votes
+  must use it too.
 
 ### DoS via unbounded loops
 
@@ -184,6 +195,9 @@ Measured on the fork of 13579 (vault 0x2Ece, `forge test -vvvv` traces, 2026-12-
 | Delegated, one deposit, cold vault reads (first hook in the call) | 107,674 |
 | Delegated, one deposit, warm vault reads (later hooks in the same call) | 70,663-70,674 |
 | Relay chain: relay link + root link | 107,663 + 70,674 |
+
+The owner row measures the owner's path, which spec ADR 0129 removed; the last section gives the
+gas as it is now.
 
 A whole delegated vote (`redeemDelegations`, one deposit) costs about 399,000 gas; a relay chain
 about 516,000; a delegate's own voice plus two carried voices in one call about 1,007,000.
@@ -308,7 +322,7 @@ the deploy script alone (`--filter-paths "dependencies|test|src"`) has none.
 
 | Detector | Count | Location | Triage |
 | --- | --- | --- | --- |
-| `uninitialized-local` (medium) | 2 | `_decodeVote` `receiver_` (L369); `beforeHook` `defaultCurveId_` (L285) | False positive. `receiver_` is assigned on both accepted branches and the third reverts. `defaultCurveId_` is read only on the delegated path, which assigns it at L289; the owner path returns at L295 before `_validateWindow` |
+| `uninitialized-local` (medium) | 2 | `_decodeVote` `receiver_` (L369); `beforeHook` `defaultCurveId_` (L285) | False positive. `receiver_` is assigned on both accepted branches and the third reverts. `defaultCurveId_` is read only on the delegated path, which assigns it at L289; the owner path returns at L295 before `_validateWindow`. Since spec ADR 0128 every vote assigns it before any read, and Slither no longer reports it |
 | `unused-return` (medium) | 2 | `getBondingCurveConfig()` registry (L289); `_mode.decode()` selector and payload (L347) | False positive. The registry is not needed; the mode selector and payload are ignored as the framework's own `CaveatEnforcer` modifiers ignore them |
 | `calls-loop` (low) | 2 | `_validateEntries` (L401-402) | Accepted. View calls to the immutable vault, at most `MAX_TERMS_PER_CALL = 32` iterations; a reverting vault reverts the vote, which is the intended outcome |
 | `timestamp` (low) | 1 | `_validateWindow` (L428) | Accepted. Day-scale windows (ADR 0002); seconds of drift do not matter |
@@ -446,6 +460,7 @@ ERC1967Proxy to the canonical HybridDeleGatorImpl, owner = wallet), else
 receiver = wallet, entries of the quest, domain; no window, no cap, no use flag. Redeemed through
 a longer chain, it checks a delegated vote (window, default curve, its cap as the owner's total
 per execution) and sets no use flag: the links above it set theirs. 96-byte terms behave as before.
+Since spec ADR 0128 an own vote is also on the default curve.
 
 **Checklist deltas.** Reentrancy: no new external call (`votingAccountOf` is `pure`). Access
 control: the manager link binds `terms.wallet` to the delegator for the first time, so a stranger
@@ -485,7 +500,9 @@ each stop the chains they should and no others.
   wallet (receiver checked; transfers out and redeems refused, pinned by
   `test_Fork_RevertWhen_OwnVoteSendsTheBudgetElsewhere`). The shares are the wallet's, which can
   withdraw them; the loss is the vault's fees and the misplaced votes. Bounded by the budget the
-  user chose (ADR 0033).
+  user chose (ADR 0033). This finding missed one loss, which spec ADR 0128 closed: on a
+  progressive curve, after an accomplice bought the same term, the accomplice sold into the price
+  the key's deposit raised (Trail of Bits pass of 2026-12-22, M-1; last section).
 - **Info: removing a key voids every delegation it signed.** `MultiSigDeleGator` checks ERC-1271
   against its signers at redemption time, so `removeSigner(key)` invalidates the key's
   delegations and relays at once (`test_Fork_RemovingAKeyVoidsTheDelegationsItSigned`). Useful
@@ -546,6 +563,8 @@ The derivation is anchored by two SDK-computed vectors (unit) and the live 13579
   manager reverts `ZeroAddress`. `terms.manager` is not checked against the wallet's DM: the wallet
   signs it, and a wrong one only gives the owner's own account the delegated path.
 - **Front-running / MEV:** clean. Own votes have no window and no order dependence; nothing new.
+  The Trail of Bits pass of 2026-12-22 found one dependence, an own vote placed on a progressive
+  curve after an accomplice's purchase (M-1), which spec ADR 0128 closed (last section).
 - **Signature replay:** clean. The manager link is an ordinary EIP-712 delegation; its revocation
   (`disableDelegation` from the VA) stops own votes and every chain through it (fork).
 - **Oracles:** clean. Own votes read no schedule; delegated votes through the manager link read it
@@ -585,6 +604,9 @@ The derivation is anchored by two SDK-computed vectors (unit) and the live 13579
 - **I-2 the invariant suite does not drive manager links.** Its handler calls only the 96-byte
   delegated and owner paths. An invariant "a 128-byte link never sets a flag, and its own-vote
   branch is reached only with `redeemer == manager`" would cover sequences the unit tests do not.
+  Partly met with spec ADRs 0128-0130 (last section): the handler casts own votes through a
+  128-byte link, and two invariants check their rules and that they set no flag. A manager link
+  redeemed by anyone but its manager is still pinned by unit tests only.
 - **I-3 own votes from a longer chain.** The plan says an own vote "is a chain of one link"; the
   enforcer does not count links. A chain whose leaf delegate is the owner's DM gets the own-vote
   treatment on the manager link while its other links keep every delegated check: harmless, but
@@ -1085,7 +1107,8 @@ is a triple, nor that the DelegationManager is the canonical one; the deploy scr
 canonical address as a constant and refuses it without code. In `beforeHook`, a delegated vote's
 two schedule witnesses must name one account (`ScheduleAdminsDiffer`, ADR 0121), compared before
 either is read on the vault; each is then checked as before (listed, holding shares on its
-triple, on the default curve). The owner's path and own votes read no witness.
+triple, on the default curve). The owner's path and own votes read no witness. Since spec ADR
+0129 there is no owner's path: the wallet's vote reads both witnesses, as a delegate's does.
 
 **Front-running / MEV.** The proxy is initialized in its own constructor: no window to initialize
 it first. A queued upgrade is public for 7 days (`CallScheduled` on the Timelock). A delegate who
@@ -1124,7 +1147,8 @@ with the `RedeemedDelegation` of its transaction stays harmless. No silent write
   delegated votes and relays. No TRUST moves and no rule changes; a vote from the wallet
   directly keeps working. The Safe alone can unpause.
 - **Queue an upgrade, visible for 7 days.** After the delay, a new implementation can change any
-  rule. Its worst case is a `beforeHook` that accepts everything: the redeemer of any live chain
+  rule. Its worst case is a `beforeHook` that accepts everything. Under a manager link that
+  carries the enforcer alone, the redeemer of any live chain
   can then make the voting account execute any call, including calls to itself, which
   `HybridDeleGator` accepts for `transferOwnership`, `addKey` and its own upgrade
   (`onlyEntryPointOrSelf`, framework `DeleGatorCore.sol:106-109,526`,
@@ -1133,7 +1157,11 @@ with the `RedeemedDelegation` of its transaction stays harmless. No silent write
   budget with it, and, once the auto-refill of ADR 0012 exists, what the refill lets it pull.
   Positions on the wallet stay out of reach while the voting account is approved for deposits
   only; one approved for both (as the fork fixture is) could have them redeemed back into TRUST
-  on the wallet, not taken.
+  on the wallet, not taken. Since spec ADR 0130 the manager link also carries three of the
+  framework's caveats, which no upgrade changes: through it the voting account calls only the
+  MultiVault's `deposit` and `depositBatch` for the owner's wallet. Such a version still lets the
+  redeemer deposit the whole budget for the owner, on any term and curve, at any time ("What a
+  hostile version can still do", last section).
 - **Change the Timelock's delay or roles**: only through the Timelock, so also 7 days ahead and
   visible. The one exception is its own roles, which it can renounce at once (`renounceRole`
   needs no delay): paused, then without its roles, the enforcer stays paused for good. That
@@ -1234,8 +1262,9 @@ cannot upgrade or pause.
   wallet-redeemed votes revert `EnforcedPause`
   whatever the hook carries (fuzzed); unpausing lets them through; the use flags stay; only the
   pauser pauses and unpauses; `setAdmin` and upgrades work while paused and an upgrade keeps the
-  pause. On the fork: a paused delegated vote, self-delegation and manager-link own vote revert,
-  the browser key's user operation reports `EnforcedPause`, and a deposit from the wallet
+  pause. On the fork: a paused delegated vote, self-delegation (since spec ADR 0129 the wallet
+  redeeming a delegation from its voting account, a delegated vote) and manager-link own vote
+  revert, the browser key's user operation reports `EnforcedPause`, and a deposit from the wallet
   directly lands. The invariant campaign pauses, unpauses and upgrades at random: no vote passes
   while paused, and no pause or upgrade clears a use flag. Its two implementations share V1's
   code and layout, so that second invariant guards V1's own code; a later version's layout is
@@ -1295,6 +1324,9 @@ enforcer), behind the proxy (ADRs 0110-0119), and now (ADRs 0121, 0122, commit `
 | Fork, relay chain (relay link + root link) | 113,752 + 74,238 | 130,073 + 76,587 | 132,341 + 76,855 |
 | Fork, own vote through the manager link, twice | 32,377 / 18,877 | 42,040 / 20,540 | 44,213 / 20,713 |
 
+The three owner rows measure the owner's path, which spec ADR 0129 removed; the last section
+gives the gas as it is now.
+
 Behind the proxy, the cost is the settings read from storage instead of bytecode (a cold `SLOAD`
 each, 2,100 gas), the pause flag, and the proxy's `delegatecall`; the first call of a transaction
 also pays the cold implementation slot and address. ADR 0122 adds one cold `SLOAD`, the
@@ -1349,7 +1381,7 @@ walked above.
   - *Mitigation.* A delegated vote reverts `ScheduleAdminsDiffer(startsOnAdmin, endsOnAdmin)`
     unless both witnesses name the same account. The comparison runs first in check 5b, before
     either triple is read, and each triple is then checked as before. The owner's path and own
-    votes read no witness.
+    votes read no witness. Since spec ADR 0129 the wallet's vote is delegated and reads both.
   - *Unit tests.* A mixed pair reverts in both orders, even when each admin holds a valid pair
     of its own (`test_RevertWhen_ScheduleWitnessesNameTwoAdmins`,
     `test_RevertWhen_ScheduleWitnessesNameTwoAdminsTheOtherWayRound`). It also reverts when the
@@ -1358,7 +1390,8 @@ walked above.
     (`test_Delegate_VotesOnEitherAdminsOwnPair`), and an admin who holds the start but not the
     end is refused (`test_RevertWhen_AdminHoldsTheStartButNotTheEnd`). Two fuzz tests cover any
     two accounts, and one admin's pair against a mixed one. The owner and own votes ignore mixed
-    witnesses.
+    witnesses. Since spec ADR 0129 a mixed pair from the wallet is refused like a delegate's
+    (`test_RevertWhen_WalletNamesTwoAdmins`).
   - *Fork test.* A second admin is listed: a mixed pair reverts, then that admin's own pair votes
     (`test_Fork_RevertWhen_ScheduleWitnessesComeFromTwoAdmins`).
   - *Mainnet today.* Nothing breaks. `0x868f…Daf0` holds both dates of quests 1 and 2 on the
@@ -1497,7 +1530,8 @@ and passed, the three fork suites included.
 
 `beforeHook` in the proxy's frame, read from `-vvvv` traces, reproduces the ten unit rows of the
 "Now" column above, from 2,131 gas for a paused vote to 108,409 for a live delegate link; the
-owner's row is `test_Owner_CounterTriplePasses` (31,686). The four whole fork tests that section
+owner's row is `test_Owner_CounterTriplePasses` (31,686; spec ADR 0129 removed the path, and the
+test now runs as `test_Delegate_CounterTriplePasses`). The four whole fork tests that section
 cites reproduce too, from 516,222 for a delegated vote to 1,613,230 for the linked delegation of
 the DM suite; its fork rows and deployment figures were not traced again. `forge test
 --gas-report` (unit suites) puts the implementation's deployment at 3,427,081 gas for 15,737
@@ -1623,3 +1657,278 @@ contract's NatSpec, so a later fix takes an upgrade, and F-1 is one more read in
 the read-back. Re-reviewing a comment-only fix of F-2 takes `forge build`, `check.sh` and the
 diff. Mainnet still needs ADR 0124's Safe, the final DAO term id, the user's acceptance of ADRs
 0113-0119 and the user's confirmation.
+
+## Own votes on the default curve, no owner path, the manager link bounded by the framework (2026-12-22, spec ADRs 0128-0130)
+
+**Scope:** `src/QuestVoteEnforcer.sol` (`beforeHook`, `_validateCurves` and their NatSpec), the
+unit, invariant and fork suites, `test/mocks/PermissiveEnforcerMock.sol`
+**Commits:** `b8209af5` (ADR 0129), `1190023c` (ADR 0128) and `45fff16c` (ADR 0130) on
+`feat/enforcer-v2`, measured against `0918330a`, which adds the three ADRs
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5
+
+The user accepted the three ADRs on 2026-12-22, after the Trail of Bits pass of that day and its
+findings M-1, M-2 and I-2. Every vote through the enforcer now deposits for the wallet on the
+vault's default curve, and a vote is one of two kinds:
+
+- The own vote: the delegation manager that a manager link names redeems that link (ADR 0033).
+  It now meets the curve check (ADR 0128), and it still has no window, no cap and no use flag.
+- The delegated vote: every other redemption, the owner's wallet included (ADR 0129). It meets
+  the cap, the curve, one admin's schedule and the window, and a link other than a manager link
+  is used once per quest.
+
+The owner's path, which skipped the curve, the cap, the window and the flag and let the wallet
+redeem, is gone. The manager link also carries three of the framework's caveats after
+`QuestVoteEnforcer` (ADR 0130), which bound every vote whatever version of the enforcer runs. They
+need no contract code, and the fork suites build the link with them. No error, selector, event or
+storage member changed, and `storage-layout/check.sh` passes against the committed baselines.
+
+`beforeHook` (`src/QuestVoteEnforcer.sol:537-578`) checks, in this order:
+
+1. The pause, the caller, the mode, a live delegate link, and the execution: the MultiVault as
+   target, a vote method, the wallet as receiver, 1 to 32 terms, one entry per term.
+2. A manager link's delegator is the wallet's voting account.
+3. Every vote deposits: `redeem` and `redeemBatch` revert `DelegateCannotRedeem` whoever redeems.
+4. A delegated vote stays under its cap, and every vote is on the default curve, read live.
+5. The entries and the domain. The own vote stops here.
+6. The schedule and the window; then, on a link other than a manager link, the use flag and
+   `DelegationUsed`.
+
+### Threat model checklist (security.md), for this change
+
+**Reentrancy: clean.** No external call is new: the own vote now reads `getBondingCurveConfig`,
+a `STATICCALL` that delegated votes already made. The use flag is still the only write, after
+every read. Every execution the enforcer accepts is a deposit, which pays the wallet nothing, and
+the three stock enforcers' hooks are `pure`.
+
+**Access control: clean.** The own vote needs a 128-byte link from `votingAccountOf(terms.wallet)`
+and `terms.manager` as the redeemer. Every other redeemer meets the delegated checks, the wallet
+included. `testFuzz_Wallet_HasTheOutcomeOfADelegate` runs one execution under two delegations
+with the same terms, one redeemed by the wallet and one by a delegate, at times around the window
+and for values up to twice the cap: both get the same outcome and the same revert data. A wallet
+that signed a manager link naming itself as the manager would cast own votes from its voting
+account, for itself, on the default curve and inside the domain, which it can already do from the
+wallet directly. The app builds the link with `delegate == terms.manager`, the wallet's
+delegation manager (L-1 of the manager-link pass).
+
+**Integer arithmetic: clean.** Nothing new.
+
+**Input validation: clean.** Every vote is a deposit (`DelegateCannotRedeem(redeemer, wallet)`)
+on the vault's live default curve (`CurveNotDefault(curveId, defaultCurveId)`,
+`CurveCountMismatch(curves, terms)`), for the wallet, on entries of the quest, inside the domain.
+A delegated vote also stays under its cap and inside one admin's window. The own vote's and the
+delegated vote's `DelegateCannotRedeem` sites are now one, so the contract raises its 35 errors
+from 39 sites, each pinned by a test that asserts its selector.
+
+**Front-running / MEV: one path closed.** In the Trail of Bits pass (M-1), a stolen signer of the
+delegation account deposited the owner's budget on a progressive curve after an accomplice bought
+the same term, and the accomplice sold into the raised price: 1 TRUST in, 2.635 out of a 5 TRUST
+budget. On the fork the same own vote on curve 2 now reverts `CurveNotDefault(2, 1)`, and the
+voting account's balance and the wallet's curve-2 shares stay as they were
+(`test_Fork_RevertWhen_OwnVoteIsOnAnotherCurve`). Curve 2 is the "Offset Progressive Curve" of the
+13579 registry, whose `count()` is 3 (read on 2026-12-22). A stolen signer can still deposit the
+owner's budget for the owner on the default curve within the link's domain: the Low of the
+manager-link pass, bounded by the budget.
+
+**Signature replay: unchanged.** The three caveats change the manager link's hash, and with it
+every delegate link that names it (ADR 0039). Members sign new manager links for v2 anyway, since
+the enforcer's address is in their terms.
+
+**Oracles / external data: unchanged.** The own vote reads the default curve live, as a delegated
+vote does, so a governance change of the default curve moves own votes too
+(`test_OwnVote_FollowsALiveDefaultCurveChange`).
+
+**DoS via unbounded loops: unchanged.** `_validateCurves` now also runs on own votes, over at
+most 32 term ids.
+
+**Upgradeability: the worst case narrows**, as the next section shows. The storage layout and the
+upgrade path are unchanged.
+
+**Events: unchanged.** `DelegationUsed` keeps its fields, and its `redeemer` is now the owner's
+wallet when the wallet redeems a delegation
+(`test_Fork_Wallet_VotesInTheWindowAndUsesTheDelegation`). The own vote still writes and emits
+nothing. No silent write.
+
+### What a hostile version can still do (ADR 0130)
+
+Every chain ends at a manager link, and the framework runs every caveat of every link on the
+execution, so a manager link that carries the four caveats bounds every vote through it. The
+three stock enforcers are not behind the proxy, and no upgrade changes them. On 2026-12-22 their
+code hashes were the same on 13579 and 1155, and the DM fork suite's `setUp` asserts them on the
+fork.
+
+The fork suite upgrades the proxy to `test/mocks/PermissiveEnforcerMock.sol`, whose every hook
+passes, then replays M-2 with a delegation from Max to Saulo signed before the upgrade
+(`test_Fork_APermissiveVersionCanOnlyDepositForTheOwner`). Saulo approves Max's voting account on
+the vault first, so the vault alone would take a deposit in his name:
+
+| Execution that Saulo's delegation manager redeems | Refused by |
+| --- | --- |
+| The voting account's whole balance sent to Saulo's wallet | `AllowedTargetsEnforcer:target-address-not-allowed` |
+| `transferOwnership(saulo)` on the voting account itself | `AllowedTargetsEnforcer:target-address-not-allowed` |
+| `redeem` of Max's shares | `AllowedMethodsEnforcer:method-not-allowed` |
+| `deposit` or `depositBatch` for Saulo's wallet | `AllowedCalldataEnforcer:invalid-calldata` |
+| `deposit` for Max's wallet | nothing: it lands |
+
+After the refusals the voting account keeps its balance and its owner. The control,
+`test_Fork_APermissiveVersionDrainsALinkWithoutTheCaveats`, runs the same version under a manager
+link that carries the enforcer alone, and the whole balance goes to Saulo's wallet.
+
+Such a version still lets any redeemer of a chain under a live manager link deposit the voting
+account's whole balance for the owner, on any term and curve, at any time and as often as the
+balance allows. The positions are the wallet's, which can withdraw them, and the loss is the
+vault's fees, the price rise a progressive curve hands to an earlier buyer, and the misplaced
+votes. `AllowedCalldataEnforcer` pins only the receiver, since `depositBatch` keeps its term ids
+and curve ids in arrays that no fixed offset reaches (ADR 0130). Watching the Timelock for 7 days
+stays the members' defense against such a version.
+
+The caveats bound only the chains whose manager link carries them. On this branch
+`buildManagerLink` (`packages/core/src/delegation/manager-link.ts`) still builds a manager link
+with the enforcer alone, `signManagerLink` and `delegateLinkOf` refuse any other, and `linkOwner`
+(`packages/core/src/delegation/chain-verification.ts`) accepts only `[QuestVoteEnforcer]` or
+`[QuestVoteEnforcer, TimestampEnforcer]`. The control test above therefore describes a manager
+link as the app builds it today (see "Open points").
+
+### The invariant campaign
+
+The handler gains an `ownVote` action: the wallet's delegation manager redeems the manager link on
+either quest, for up to ten caps, a deposit or a redemption, on the default curve or another, at
+any time. Its `delegated` action now draws the wallet among the redeemers, and another curve on
+one call in eight. Ten invariants hold over 128 runs of 256 calls, with no revert:
+
+| Invariant | Rule |
+| --- | --- |
+| `invariant_NoRedemption` (was `NoDelegatedRedemption`) | No redemption is accepted, whoever redeems (ADRs 0033, 0129) |
+| `invariant_NoVoteOffTheDefaultCurve` (new) | No vote is accepted on another curve (ADR 0128) |
+| `invariant_AnOwnVoteFollowsItsRules` (new) | An own vote is accepted exactly when the enforcer is unpaused and the execution deposits on the default curve |
+| `invariant_AnOwnVoteNeverSetsAFlag` (was `OwnerNeverSetsAFlag`) | An own vote sets no use flag (ADR 0033) |
+| The other six | As before: one use per delegation and quest; no delegated vote outside the window, above the cap or on an unlisted admin's schedule; no vote while paused; no flag cleared |
+
+`afterInvariant` checks that every run accepted delegated votes and own votes. The handler counts
+each own vote whose outcome differs from its rules, and an invariant asserts that the count is
+zero. It counts because Foundry treats a failed assertion inside a handler as one more revert
+while `fail_on_revert` is off, and the run still passes. A throwaway probe on forge 1.7.1 showed
+it: a handler whose every call fails its assertion gives "reverts: 10" over 10 calls and a passing
+invariant. The old handler's `assertTrue(accepted, "owner refused")` could therefore never fail a
+run (Info, fixed by the count).
+
+I-2 of the manager-link pass is partly met: the campaign casts own votes through a 128-byte link
+and checks they set no flag. A manager link redeemed by anyone but its manager is still pinned by
+unit tests only (`test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`,
+`test_RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow`).
+
+### Tests
+
+| Suite | Tests | Against `0918330a` |
+| --- | --- | --- |
+| `test/QuestVoteEnforcer.t.sol` | 197 (fuzz at 512 runs) | 184 before: 9 removed, 22 added |
+| `test/QuestVoteEnforcer.upgrade.t.sol` | 23 | unchanged |
+| `test/QuestVoteEnforcer.layout.t.sol` | 8 | unchanged |
+| `test/QuestVoteEnforcer.invariant.t.sol` | 10 invariants + 2 unit | 8 invariants before |
+| `test/fork/QuestVoteEnforcer.fork.t.sol` | 48 | 47 before: 3 owner tests replaced by 4 |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 24 | unchanged |
+| `test/fork/DelegationManager.fork.t.sol` | 33 | 29 before: 4 added |
+
+The unit tests follow the decisions:
+
+- ADR 0129. The wallet as redeemer votes inside the window and uses the delegation
+  (`test_Wallet_VotesInTheWindowAndUsesTheDelegation`). It is refused a second vote on the quest,
+  a vote after a delegate used the delegation, a vote outside the window, a vote with no schedule,
+  witnesses from two admins, a deposit above the cap or on another curve, and `redeem` and
+  `redeemBatch` (`DelegateCannotRedeem(wallet, wallet)`). A manager link that the wallet redeems
+  is delegated as well (`test_RevertWhen_WalletRedeemsTheManagerLinkBeforeTheWindow`).
+- ADR 0128. An own vote on another curve reverts `CurveNotDefault`, once and fuzzed over every
+  other curve id. A batch of two on the default curve passes, a batch with one other curve
+  reverts, and so does one with fewer curves than terms (`CurveCountMismatch(1, 2)`). After the
+  vault's default moves to curve 2, curve 1 reverts and curve 2 passes.
+- The tests of checks 1 to 3 that ran through the owner's path now run through a delegate in the
+  window (`test_Delegate_BatchOf32TermsPasses`, `test_Delegate_CounterTriplePasses`, the domain
+  and outside-the-quest refusals) or through the manager link
+  (`test_OwnVote_DomainEqualToTheQuestPasses`). `test_Owner_DomainEqualToTheDaoPasses` is deleted,
+  since `test_OwnVote_DaoDomainPasses` and `test_Delegate_DaoDomainVotesOnceOnEachQuest` cover it.
+
+In the enforcer fork suite, the wallet that redeems a delegation from its voting account votes
+inside the window, emits `DelegationUsed` with itself as redeemer and is refused the reuse. It is
+also refused after the closing, and refused `redeem` with `DelegateCannotRedeem(wallet, wallet)`
+even with the vault approval set to both; from the wallet directly it then votes and withdraws.
+Every manager link the DM suite builds or forges carries the four caveats, and
+`test_Fork_ManagerLink_CarriesTheFrameworksThreeCaveatsInOrder` checks them byte for byte against
+ADR 0130's table.
+
+### Gas
+
+`beforeHook` in the proxy's frame, read from `-vvvv` traces, before (`0918330a`, which matches the
+"Now" column of "The upgradeable enforcer and the DAO level") and now (`45fff16c`):
+
+| Path | Before | Now |
+| --- | --- | --- |
+| Unit, own vote through the manager link | 37,021 | 40,205 |
+| Unit, own vote, DAO domain | 39,141 | 42,325 |
+| Unit, own vote on a counter-triple | 37,916 | 41,100 |
+| Unit, own vote, two terms on the default curve | - | 42,640 |
+| Unit, own vote on another curve, refused | - | 30,271 |
+| Unit, owner, one deposit | 31,686 | no owner path |
+| Unit, owner, DAO domain | 32,912 | no owner path |
+| Unit, the wallet's vote, delegated | - | 107,600 |
+| Unit, the wallet's redemption, refused | - | 18,300 |
+| Unit, delegated, first use | 107,729 | 107,600 |
+| Unit, delegated with a live delegate link | 108,409 | 108,280 |
+| Unit, manager-link delegated, twice | 88,851 / 43,851 | 88,722 / 43,722 |
+| Unit, domain refused | 32,921 | 36,164 |
+| Unit, paused | 2,131 | 2,131 |
+| Unit, witnesses from two admins refused | 27,398 | 27,271 |
+| Unit, another DelegationManager refused | 10,854 | 10,854 |
+| Fork, the wallet's vote through a delegation (the owner's path before) | 37,984 | 132,226 |
+| Fork, delegated, cold vault reads | 132,355 | 132,226 |
+| Fork, relay chain (relay link + root link) | 132,341 + 76,855 | 132,212 + 76,726 |
+| Fork, own vote through the manager link, twice | 44,213 / 20,713 | 50,031 / 22,531 |
+
+The own vote's curve read costs 3,184 gas in the unit suite, and 5,818 cold or 1,818 warm on the
+fork. A delegated vote costs 129 less without the comparison with the wallet. The domain refusal
+now runs as a delegated vote, which reads the curve before the domain.
+
+Whole fork tests, before and now: a delegated vote 516,222 → 516,071, a relay chain 684,804 →
+684,546, and three voices in one call 1,207,416 → 1,269,271 (+5.1%), since the delegate's own
+voice there now runs as a delegated vote, with its window, schedule reads and flag. Against
+`1190023c`, ADR 0130 moves Z's eight relayed voices in one user operation, as the Brief test
+measures them around the operation, from 5,037,468 to 5,633,986 (+11.8%). It moves the DM suite's
+linked delegation from 1,612,663 to 1,960,875 (+21.6%), a whole test that also counts the suite's
+own storage of the longer links in `managerLinkOf`.
+
+The `redeemDelegations` frame of an own vote gives the on-chain cost of the three caveats, against
+`1190023c`: 352,482 → 420,667 for the first redemption of a transaction (+68,185) and 162,812 →
+223,497 for a later one (+60,685). Of the 60,685, the twelve hook calls spend 21,456 in their own
+frames: 3,197, 4,140 and 3,289 in the targets', methods' and calldata enforcers' `beforeHook`, and
+1,152, 1,218 and 1,240 in each one's `beforeAllHook`, `afterHook` and `afterAllHook`. The other
+39,229 are spent in the DelegationManager's own frame, where it encodes those calls and decodes
+and hashes the longer delegation. The first redemption also pays 7,500 for the three enforcers'
+cold accounts.
+
+Deployment (`forge test --gas-report`, unit suites): the implementation costs 3,405,019 gas for
+15,635 bytes of init code (3,427,081 and 15,737 before), and `forge build --sizes` gives 15,379
+bytes of runtime code (15,481 before), 9,197 under the EIP-170 limit. `initialize`, `setAdmin`,
+`pause`, `unpause` and `upgradeToAndCall` cost what the final reviewer pass recorded.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 113 files, no compiler or forge-lint warning |
+| `forge test` | 240 pass, 0 fail; the 3 fork suites skip without an RPC |
+| The fork suites, one file at a time, against a local `anvil --fork-url https://testnet.rpc.intuition.systems/http` (block 10,250,968) | `QuestVoteEnforcer.fork.t.sol` 48, `DeployQuestVoteEnforcer.fork.t.sol` 24, `DelegationManager.fork.t.sol` 33: 105 pass, 0 fail |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (196/196), statements (252/252), branches (49/49), functions (38/38) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 39 results, no high: `uninitialized-local` 1 (`receiver_`; the `defaultCurveId_` result is gone), `unused-return` 2, `calls-loop` 2, `timestamp` 1, `assembly` 1, `naming-convention` 32, triaged as before |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result, as before |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, as before |
+
+### Open points
+
+- The app side of ADR 0130, outside `contracts/`: the core builds, signs and verifies manager
+  links with the enforcer alone ("What a hostile version can still do"), and the ADR also names
+  the publisher (`apps/web/src/delegation/publisher.server.ts`). They must build and accept the
+  four caveats, in ADR 0130's order and with its terms, before members sign v2 manager links.
+  `packages/core/src/delegation/revert-messages.ts` has no sentence for
+  `AllowedCalldataEnforcer:invalid-calldata`.
+- No `contract-reviewer` pass has covered this change yet.
+- This change touches none of the findings that earlier passes left open: U-5, R-8, R-11, R-12,
+  and F-1 to F-5.
