@@ -740,6 +740,44 @@ contract DelegationManagerForkTest is Test {
         assertTrue(_redeemOp(saulo, _asList(_context(_chain2(followed, _link(max)), _args(quest))), _asList(_depositExec(max.wallet, triple1, VOTE))));
     }
 
+    ////////////////////////////// Open findings, skipped until fixed (spec ADR 0135) //////////////////////////////
+
+    /// L-3 (the secure workflow pass, `contracts/audits/`): an admin who reschedules a quest while
+    /// still holding its first schedule, in the order ADR 0011 leaves, gives a delegate one admin's
+    /// start of the first session and end of the second (spec ADR 0121), a window over the gap
+    /// between them. Property: a delegated vote happens only inside a window the admin set. The app
+    /// is to redeem the old schedule before staking the new one; the enforcer accepts the gap.
+    function test_Fork_OpenFinding_L3_NoDelegatedVoteBetweenTwoSchedulesOfOneAdmin() public {
+        vm.skip(true, "L-3: one admin's first start and second end open the gap between two sessions");
+        uint256 start2 = end + 7 days;
+        uint256 end2 = start2 + 5 days;
+        _dateBy(admin, quest, STARTS_ON, start2);
+        _dateBy(admin, quest, ENDS_ON, end2);
+        // A day after the first session ended, nine days before the second window opens.
+        vm.warp(end + 1 days);
+        Delegation memory toSaulo = _delegate(max, saulo.dm, COLLECTION, CAP, 103);
+        bytes memory ctx = _context(_chain2(toSaulo, _link(max)), _argsWith(quest, start, end2));
+        vm.expectPartialRevert(QuestVoteEnforcer.OutsideDelegationWindow.selector);
+        _redeemAs(saulo.dm, _asList(ctx), _asList(_depositExec(max.wallet, triple1, VOTE)));
+    }
+
+    /// I-1 (the secure workflow pass, `contracts/audits/`): the manager link sets no flag (spec ADR
+    /// 0033), so "once per quest" rests on the enforcer each delegation carries. A delegation the
+    /// delegation account signs without it (an agent signer, spec ADR 0105, a client bug, a stolen
+    /// browser key) votes again on one quest. Property: one delegated execution per delegation and
+    /// quest. The app and the chain verification always add the enforcer; a flag on the manager
+    /// link would close it.
+    function test_Fork_OpenFinding_I1_OneDelegatedVotePerQuestEvenWithoutTheCaveatOnTheDelegation() public {
+        vm.skip(true, "I-1: once per quest rests on the enforcer each delegation carries");
+        Delegation memory bare =
+            _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(_link(max)), new Caveat[](0), 104));
+        bytes memory ctx = _context(_chain2(bare, _link(max)), _args(quest));
+        bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+        _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
+        vm.expectPartialRevert(QuestVoteEnforcer.DelegationAlreadyUsed.selector);
+        _redeemAs(saulo.dm, _asList(ctx), _asList(exec));
+    }
+
     ////////////////////////////// Setup helpers //////////////////////////////
 
     function _onboard(User storage u, string memory name) internal {
@@ -959,14 +997,19 @@ contract DelegationManagerForkTest is Test {
     ////////////////////////////// Args, executions, redemption //////////////////////////////
 
     function _args(bytes32 questId) internal view returns (bytes memory) {
+        return _argsWith(questId, start, end);
+    }
+
+    /// The args of a vote on entry 1 whose witnesses are the admin's `startsOn` and `endsOn`.
+    function _argsWith(bytes32 questId, uint256 startsOn, uint256 endsOn) internal view returns (bytes memory) {
         bytes32[] memory entries = new bytes32[](1);
         entries[0] = entry1;
         return abi.encode(
             QuestVoteEnforcer.Args({
                 questId: questId,
                 entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin})
+                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(startsOn)), admin: admin}),
+                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(endsOn)), admin: admin})
             })
         );
     }

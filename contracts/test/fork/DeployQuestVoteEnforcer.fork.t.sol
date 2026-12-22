@@ -23,6 +23,8 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     bytes32 internal constant BEST_OF = 0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313;
     bytes32 internal constant STARTS_ON = 0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c;
     bytes32 internal constant ENDS_ON = 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6;
+    /// The quests level on 1155, the `Intuition.box Quest` atom of spec ADR 0123.
+    bytes32 internal constant MAINNET_COLLECTION = 0x70e9055f0120aafbcea9d002f814de8b2bfdd45440a7b1c4497e8f0d39cb9f6c;
     /// The canonical Delegation Framework v1.3.0 DelegationManager, the same on 13579 and 1155.
     address internal constant MANAGER = 0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3;
     uint64 internal constant OPENS = 3 days;
@@ -476,6 +478,21 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.SafeHasModule.selector, address(moduled), module));
         script.deploy(key, 1155, c, address(moduled), safeSigners, a);
+    }
+
+    /// L-2 (the secure workflow pass, `contracts/audits/`): on 1155 the script takes every id from
+    /// the environment, so a wrong `COLLECTION_TERM_ID` deploys a working enforcer for other quests.
+    /// Property: on 1155 the quests level is spec ADR 0123's atom, here refused for the testnet one.
+    /// The mainnet ids are to be pinned once the graph script has created them (spec ADR 0134).
+    function test_OpenFinding_L2_RefusesAnotherCollectionOnMainnet() public {
+        vm.skip(true, "L-2: the mainnet ids are not pinned in the script yet");
+        vm.chainId(1155);
+        QuestVoteEnforcer.Config memory c = _config();
+        assertTrue(c.collectionId != MAINNET_COLLECTION);
+        address daoSafe = address(new SafeMock(1, safeSigners));
+        address[] memory a = _admins();
+        vm.expectRevert();
+        script.deploy(key, 1155, c, daoSafe, safeSigners, a);
     }
 }
 
