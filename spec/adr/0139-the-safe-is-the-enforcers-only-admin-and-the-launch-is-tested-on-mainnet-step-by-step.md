@@ -49,13 +49,15 @@ the Timelock's delay is 0, the Safe pauses the enforcer and upgrades it at once 
 ## Consequences
 
 - The schedules the app's admins hold on the two mainnet quests do not count for delegated votes
-  until the Safe holds those triples. Own votes do not depend on any admin.
+  until the Safe holds those triples. Own votes do not depend on any admin, but a quest takes own
+  votes through the delegation account only once its `is subdomain of` claim exists (ADR 0134).
 - Scheduling a quest for delegated votes is a Safe batch: the deposits on its two schedule
   triples, created when missing, and its `is subdomain of` claim. A script prints it, as the
   graph script prints the graph's. The app's schedule button still writes its admin's own
   schedule; the enforcer reads the Safe's.
 - A delegated vote takes its schedule witnesses from `VITE_QUEST_ADMINS`: on mainnet that list
   must include the Safe, a setting of the app's deployment.
-- The graph script on 1155 runs with the Safe as its only admin: it finds no scheduled quest and
-  files none; the Safe's schedule batch files each quest it schedules.
+- The graph script on 1155 runs before the deployment with the app's admins (`--admins`), so its
+  batch files the two quests they scheduled and both take own votes from the deployment on; the
+  Safe's schedule batch files each quest it schedules later.
 - The fork suites run against a fork of 1155. Issue #102 moves from testnet to the mainnet steps.

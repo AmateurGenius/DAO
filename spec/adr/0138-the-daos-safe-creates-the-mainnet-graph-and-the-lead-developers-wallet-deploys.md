@@ -32,7 +32,7 @@ receives the Safe, the Timelock and the admins as arguments.
   proxy; the script's checks (the chain, the Safe, its signers and modules, the pinned ids) run
   before anything is broadcast. The wallet holds no role once the enforcer is deployed.
 - **No launch wallet and no keystore.** The deploy script reads no key from the environment; its
-  fork suite keeps a test key.
+  tests deploy as a test address.
 
 ## Alternatives considered
 
