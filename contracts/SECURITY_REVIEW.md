@@ -1355,6 +1355,7 @@ It asked for pause and upgrade actions in the invariant campaign, which now has 
 
 Ready for the testnet rehearsal: the `contract-reviewer` pass found no critical, high or medium
 issue, and its findings are fixed or listed above. Mainnet also needs the Safe on 1155 with its
-signers and a threshold of 2 or more, the final DAO and Quests term ids, the user's acceptance
+signers and a threshold of 2 or more, the final DAO term id and the collection's (the existing
+`Intuition.box Quest` atom, ADR 0123), the user's acceptance
 of ADRs 0113-0119, and the user's confirmation. Before the first upgrade: the CI job (U-5) and
 the fork test from the deployed proxy (R-2).

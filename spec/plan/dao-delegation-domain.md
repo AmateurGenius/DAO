@@ -9,14 +9,16 @@ domains become a tree:
 
 ```
 (DAO, of, intuition.box)        depth 0  every decision of the DAO (quests for now)
-└── Quests                       depth 1  every quest
+└── Intuition.box Quest          depth 1  every quest
     └── Quest #1                 depth 2  one quest
         └── entries              (entry, best of, Quest #1): the votes
 ```
 
 - **The DAO** is the triple `(DAO, of, intuition.box)`, itself a term: it reuses the existing
   `intuition.box` atom (mainnet `0x2cf7…f34c`) inside it (user, 2026-12-15).
-- **Quests** is a new atom, named "Quests" (user). It replaces the "Intuition.box Quest" collection.
+- **The quests** are the existing `Intuition.box Quest` atom (mainnet `0x70e9…9f6c`), the
+  collection the quests are already filed under with `(quest, best of, Intuition.box Quest)`
+  (user, 2026-12-22, ADR 0123). It replaces the new "Quests" atom planned on 2026-12-15.
 - **A delegation on the DAO covers every kind of DAO vote** (user): quests now; values, budget
   lines and members later, when their enforcers exist and accept the same root.
 
@@ -25,7 +27,7 @@ domains become a tree:
 | Decision                    | Choice                                                             |
 | --------------------------- | ------------------------------------------------------------------ |
 | Top of the tree             | the triple `(DAO, of, intuition.box)`                              |
-| Middle level's name         | Quests                                                             |
+| Middle level                | the existing `Intuition.box Quest` atom (ADR 0123)                 |
 | DAO level's reach           | every DAO vote; the quest enforcer is the first to accept it       |
 | Predicate linking the levels | **open** (user: "need more thinking")                             |
 
@@ -34,21 +36,23 @@ domains become a tree:
 - `Config` gains `daoId`, read by `DAO_ID()`. The settings are set by `initialize`, run once by
   the deployment of the enforcer's proxy (ADR 0110). It refuses a zero `daoId` and one that is not
   a created term on the vault; the deploy script also requires a triple (ADR 0119).
-- `_validateDomain` passes when the domain is `DAO_ID`, `COLLECTION_ID` (Quests) or the quest
-  voted on. Any other domain still reverts `QuestNotInDomain` (ADR 0031 holds: no level comes
-  from a triple anyone can create; the DAO and Quests are settings of the contract) (ADR 0112).
-- The quest's membership in Quests stays a triple check `(quest, P, Quests)`. Today `P` is
-  `best of` (`BEST_OF_ID`). The contract does not read the predicate between Quests and the DAO.
-  If the open predicate decision picks another one for the quest → Quests link, it becomes a new
-  setting (`PART_OF_ID`) in a new version, which takes effect only after the Timelock's 7-day
-  delay (ADR 0110). Its setup runs inside the scheduled upgrade and refuses any caller but the
-  Timelock, so nobody else picks the predicate (`contracts/SECURITY_REVIEW.md`, upgrade
-  procedure). Delegations name the proxy, so they keep working across the upgrade.
+- `_validateDomain` passes when the domain is `DAO_ID`, `COLLECTION_ID` (`Intuition.box Quest`)
+  or the quest voted on. Any other domain still reverts `QuestNotInDomain` (ADR 0031 holds: no
+  level comes from a triple anyone can create; the DAO and the collection are settings of the
+  contract) (ADR 0112).
+- The quest's membership in the collection stays a triple check
+  `(quest, P, Intuition.box Quest)`. Today `P` is `best of` (`BEST_OF_ID`). The contract does not
+  read the predicate between the collection and the DAO. If the open predicate decision picks
+  another one for the quest → collection link, it becomes a new setting (`PART_OF_ID`) in a new
+  version, which takes effect only after the Timelock's 7-day delay (ADR 0110). Its setup runs
+  inside the scheduled upgrade and refuses any caller but the Timelock, so nobody else picks the
+  predicate (`contracts/SECURITY_REVIEW.md`, upgrade procedure). Delegations name the proxy, so
+  they keep working across the upgrade.
 - `DAO_ID` and `COLLECTION_ID` are in every delegation's signed terms: an upgrade that changes
   either stops the delegations that name the old id. Both are final at the mainnet deployment.
-- Tests: a delegation on the DAO votes on any quest; on Quests, same; on one quest, that quest
-  only; any other domain reverts, created or not, including a triple someone created that links a
-  quest or Quests to the DAO (`contracts/test/QuestVoteEnforcer.t.sol`,
+- Tests: a delegation on the DAO votes on any quest; on the collection, same; on one quest, that
+  quest only; any other domain reverts, created or not, including a triple someone created that
+  links a quest or the collection to the DAO (`contracts/test/QuestVoteEnforcer.t.sol`,
   `contracts/test/fork/QuestVoteEnforcer.fork.t.sol`).
 - SECURITY_REVIEW.md: an addendum for the new domain, reviewed by the `contract-reviewer` pass.
 - ADR 0112 supersedes 0031 in part (three fixed levels).
@@ -58,19 +62,20 @@ domains become a tree:
 - Core: `inDomain` in `delegate-vote.ts` mirrors the contract; the manifest gains `daoId`.
 - Delegations page and "My delegates": the scope choice becomes "The whole DAO" (default),
   "Every quest", or one quest. Graph and candidates read `daoId` beside `collectionId`.
-- Testnet: redeploy the enforcer with the DAO and Quests atoms, re-seed, run the e2e scenarios
-  (CLAUDE.md: a transaction flow runs on 13579 first).
+- Testnet: redeploy the enforcer with the DAO triple and the testnet collection, re-seed, run the
+  e2e scenarios (CLAUDE.md: a transaction flow runs on 13579 first).
 
 ## Mainnet setup (`packages/core/scripts/setup-mainnet.ts`)
 
-- Atoms "DAO", "of", "Quests"; triple `(DAO, of, intuition.box)`; triple `(Quests, P, DAO triple)`
-  once P is chosen. Then the enforcer with `daoId`, then quests 1 and 2 (links to
-  `intuition-box/quests`), schedules, rewards, the 20 values. Dry run, fork rehearsal, then send.
+- Atoms "DAO", "of"; triple `(DAO, of, intuition.box)`; triple
+  `(Intuition.box Quest, P, DAO triple)` once P is chosen; no "Quests" atom (ADR 0123). Then the
+  enforcer with `daoId`, then quests 1 and 2 (links to `intuition-box/quests`), schedules,
+  rewards, the 20 values. Dry run, fork rehearsal, then send.
 
 ## Open
 
-- The predicate between levels (Quests → DAO, Quest #1 → Quests). Options seen so far: `best of`
-  everywhere, or `is part of` for domains with `best of` kept for entries.
+- The predicate between levels (collection → DAO, Quest #1 → collection). Options seen so far:
+  `best of` everywhere, or `is part of` for domains with `best of` kept for entries.
 - Whether values (and later budget lines, members) are claimed against the DAO triple rather than
   the `intuition.box` atom.
 
@@ -85,5 +90,5 @@ Sent from account 1 (`0x868f…Daf0`) with `setup-mainnet.ts --send`, 12 transac
   `(quest, best of, Intuition.box Quest)`, schedules held by account 1, reward $250 (125/75/50).
 - The 20 values, `(value, is value of, intuition.box)`, 0.01 TRUST FOR each.
 
-When the rework lands, the quests move under "Quests" with one `(quest, best of, Quests)` claim
-each; their schedules and rewards hang off the quest atoms and stay.
+The quests stay under `Intuition.box Quest` (ADR 0123): their `(quest, best of, Intuition.box
+Quest)` claims are the collection check of every vote, and need no new claim.
