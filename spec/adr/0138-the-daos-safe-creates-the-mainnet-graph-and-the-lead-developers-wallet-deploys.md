@@ -31,9 +31,6 @@ receives the Safe, the Timelock and the admins as arguments.
   `forge script --browser --broadcast`. The wallet signs the implementation, the Timelock and the
   proxy; the script's checks (the chain, the Safe, its signers and modules, the pinned ids) run
   before anything is broadcast. The wallet holds no role once the enforcer is deployed.
-- **On 13579 a test wallet creates the graph**, signed by OWS at its own index, the signer
-  recovered and compared before each send: the same calls the Safe batches on 1155. The same
-  browser wallet deploys there, so the rehearsal follows the mainnet signing path.
 - **No launch wallet and no keystore.** The deploy script reads no key from the environment; its
   fork suite keeps a test key.
 
@@ -55,11 +52,11 @@ receives the Safe, the Timelock and the admins as arguments.
 ## Consequences
 
 - The graph script gains a Safe mode: the calls, the Transaction Builder file, and the run on a
-  fork as the Safe. Its OWS mode stays for 13579.
+  fork as the Safe. Its OWS mode stays for testnet runs.
 - The deploy script's `run()` broadcasts as the sender the command line connects
   (`--browser`), and no longer reads `DEPLOYER_PRIVATE_KEY`; `.env.example` drops it.
 - The Safe's history holds the graph's creation. The explorer shows the lead developer's wallet
   as the creator of the implementation, the Timelock and the proxy.
 - Each mainnet write is still confirmed in the session before it is signed.
-- ADR 0136's order holds: the graph on 13579, the testnet ids pinned, the rehearsal, the graph
-  on 1155, the mainnet ids pinned, the deployment.
+- The launch has no testnet rehearsal (ADR 0139): forks of 1155, the graph by the Safe, the
+  mainnet ids pinned, the deployment, then mainnet step by step.
