@@ -459,6 +459,28 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
   });
 });
 
+describe("questVoteEnforcerAbi: the deployment's settings", () => {
+  it("reads every id and offset the enforcer pins, and whether an admin is listed", () => {
+    const names = questVoteEnforcerAbi
+      .filter((item) => item.type === "function")
+      .map((item) => item.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "MULTI_VAULT",
+        "DAO_ID",
+        "COLLECTION_ID",
+        "BEST_OF_ID",
+        "SUBDOMAIN_OF_ID",
+        "STARTS_ON_ID",
+        "ENDS_ON_ID",
+        "DELEGATE_OPENS",
+        "DELEGATE_CLOSES",
+        "isAdmin",
+      ]),
+    );
+  });
+});
+
 describe("questVoteEnforcerAbi: the manager-link surface", () => {
   it("reads votingAccountOf, votingAccountInitCode and the terms lengths", () => {
     const names = questVoteEnforcerAbi

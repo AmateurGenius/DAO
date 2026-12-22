@@ -410,6 +410,7 @@ export const questVoteEnforcerAbi = parseAbi([
   "function DAO_ID() view returns (bytes32)",
   "function COLLECTION_ID() view returns (bytes32)",
   "function BEST_OF_ID() view returns (bytes32)",
+  "function SUBDOMAIN_OF_ID() view returns (bytes32)",
   "function STARTS_ON_ID() view returns (bytes32)",
   "function ENDS_ON_ID() view returns (bytes32)",
   "function DELEGATE_OPENS() view returns (uint64)",
