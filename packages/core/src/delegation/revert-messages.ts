@@ -94,14 +94,19 @@ const RELOAD =
   "Reload the page and retry; if it persists, the app built a call the enforcer refuses.";
 const RESIGN = "Its signer must sign a new one.";
 
-/** `Error(string)` reasons of the standard enforcers a Quest delegation carries (delegation-framework v1.3.0). */
+/**
+ * `Error(string)` reasons of the standard enforcers a Quest chain carries
+ * (delegation-framework v1.3.0): a delegation's expiry, and the manager link's
+ * three caveats (ADR 0130).
+ */
 const ENFORCER: Record<string, string> = {
   "TimestampEnforcer:expired-delegation": "This delegation has expired.",
   "TimestampEnforcer:early-delegation": "This delegation is not valid yet.",
-  "AllowedMethodsEnforcer:method-not-allowed":
-    "This vote calls a method the self-delegation does not allow.",
   "AllowedTargetsEnforcer:target-address-not-allowed":
     "A vote only calls the MultiVault.",
+  "AllowedMethodsEnforcer:method-not-allowed": "A vote only deposits.",
+  "AllowedCalldataEnforcer:invalid-calldata":
+    "A vote only deposits for the voting account’s own wallet.",
 };
 
 /** EntryPoint v0.7 refusals of a user operation, by the AA code its reason opens on. */

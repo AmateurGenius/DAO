@@ -152,6 +152,20 @@ describe("revertMessage: every revert a vote or a revocation meets has a cause t
     ).toBe("This delegation is not valid yet.");
   });
 
+  it("maps the reasons of the manager link's three framework caveats (ADR 0130)", () => {
+    expect(
+      revertMessage(
+        errorString("AllowedTargetsEnforcer:target-address-not-allowed"),
+      ),
+    ).toBe("A vote only calls the MultiVault.");
+    expect(
+      revertMessage(errorString("AllowedMethodsEnforcer:method-not-allowed")),
+    ).toBe("A vote only deposits.");
+    expect(
+      revertMessage(errorString("AllowedCalldataEnforcer:invalid-calldata")),
+    ).toBe("A vote only deposits for the voting account’s own wallet.");
+  });
+
   it("maps the framework and vault errors with a cause the user can act on", () => {
     const framework = (sig: string, name: string) =>
       // one argument-less error, named by its own signature
