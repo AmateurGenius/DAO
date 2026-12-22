@@ -42,6 +42,8 @@ contract DelegationManagerForkTest is Test {
     bytes32 internal constant ROOT_AUTHORITY = bytes32(type(uint256).max);
     bytes32 internal constant USER_OP_EVENT =
         keccak256("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)");
+    bytes32 internal constant USER_OP_REVERT_REASON =
+        keccak256("UserOperationRevertReason(bytes32,address,uint256,bytes)");
 
     // The app's ontology atoms on 13579 (spec ADR 0008), as in QuestVoteEnforcer.fork.t.sol.
     bytes32 internal constant COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
@@ -348,8 +350,11 @@ contract DelegationManagerForkTest is Test {
         _redeemAs(max.dm, own, _asList(exec));
         vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
         _redeemAs(saulo.dm, delegated, _asList(exec));
-        // Through the browser key's user operation, the EntryPoint reports the failure.
-        assertFalse(_redeemOp(max, own, _asList(exec)));
+        // Through the browser key's user operation, the EntryPoint reports the failure and its
+        // reason.
+        (bool success, bytes memory reason) = _redeemOpResult(max, own, _asList(exec));
+        assertFalse(success);
+        assertEq(reason, abi.encodeWithSelector(PausableUpgradeable.EnforcedPause.selector));
 
         vm.prank(makeAddr("safe"));
         enforcer.unpause();
@@ -851,7 +856,16 @@ contract DelegationManagerForkTest is Test {
 
     /// The real path: the user's browser key signs and submits the DM's `redeemDelegations`.
     function _redeemOp(User storage u, bytes[] memory contexts, bytes[] memory executions) internal returns (bool) {
-        return _op(
+        (bool success,) = _redeemOpResult(u, contexts, executions);
+        return success;
+    }
+
+    /// `_redeemOp`, with the revert data the EntryPoint reports for a failed execution.
+    function _redeemOpResult(User storage u, bytes[] memory contexts, bytes[] memory executions)
+        internal
+        returns (bool success, bytes memory reason)
+    {
+        return _opResult(
             u.dm,
             u.keyPk,
             abi.encodeCall(DeleGatorCore.redeemDelegations, (contexts, _modes(contexts.length), executions)),
@@ -863,6 +877,15 @@ contract DelegationManagerForkTest is Test {
     /// fees: the account pays no prefund, the submitter pays the transaction. Returns the
     /// EntryPoint's `success` for the execution.
     function _op(address account, uint256 signerPk, bytes memory callData, address submitter) internal returns (bool) {
+        (bool success,) = _opResult(account, signerPk, callData, submitter);
+        return success;
+    }
+
+    /// `_op`, with the execution's revert data from `UserOperationRevertReason` (empty on success).
+    function _opResult(address account, uint256 signerPk, bytes memory callData, address submitter)
+        internal
+        returns (bool success, bytes memory reason)
+    {
         PackedUserOperation memory op = PackedUserOperation({
             sender: account,
             nonce: DeleGatorCore(payable(account)).getNonce(),
@@ -883,12 +906,16 @@ contract DelegationManagerForkTest is Test {
         vm.prank(submitter, submitter);
         ENTRY_POINT.handleOps(ops, payable(submitter));
         Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool reported;
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(ENTRY_POINT) && logs[i].topics[0] == USER_OP_EVENT) {
-                (, bool success,,) = abi.decode(logs[i].data, (uint256, bool, uint256, uint256));
-                return success;
+            if (logs[i].emitter != address(ENTRY_POINT)) continue;
+            if (logs[i].topics[0] == USER_OP_EVENT) {
+                (, success,,) = abi.decode(logs[i].data, (uint256, bool, uint256, uint256));
+                reported = true;
+            } else if (logs[i].topics[0] == USER_OP_REVERT_REASON) {
+                (, reason) = abi.decode(logs[i].data, (uint256, bytes));
             }
         }
-        revert("no UserOperationEvent");
+        if (!reported) revert("no UserOperationEvent");
     }
 }
