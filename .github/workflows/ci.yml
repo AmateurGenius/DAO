@@ -37,3 +37,21 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+      - run: forge soldeer install
+      - run: forge build
+      - run: forge test
+      - run: forge coverage

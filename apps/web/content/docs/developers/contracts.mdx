@@ -123,7 +123,20 @@ cd contracts && forge test
 The fuzz and invariant run counts are set in `foundry.toml`.
 
 </Step>
+<Step>
+
+### Measure coverage
+
+```bash
+cd contracts && forge coverage
+```
+
+It prints the line, statement, branch and function coverage for the contracts and tests.
+
+</Step>
 </Steps>
+
+CI runs `forge soldeer install`, `forge build`, `forge test` and `forge coverage` in `contracts` on every pull request into `dev` or `main`. It sets no RPC, so the fork suites stay skipped there.
 
 ## Fork suites
 
