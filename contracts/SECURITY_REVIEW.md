@@ -3020,3 +3020,27 @@ and the enforcer reads the schedule.
 
 No `contract-reviewer` pass covers the commits of this section; they change no source, script or
 deploy path.
+
+## Corrections to the section above, and the explorer of 1155 (2026-12-22)
+
+- **The rehearsal's broadcast ran without `--slow`.** Forge sent the three creations without
+  waiting for each receipt, and anvil, which mines each transaction as it arrives, put the
+  Timelock and the proxy in block 12848694. Forge 1.7.1 then wrote their hashes crosswise. The
+  section above says forge mined them; anvil did. The runbook's broadcast uses `--slow`, which was
+  not rehearsed.
+- **ADR 0127**, Proposed, on `feat/dao-domain-core`, now records the receipt pairing, the two
+  alternatives not taken, the accepted delays and the Safe as owner (`29429c8f`). The two delays
+  are no longer exported (`15f67c47`).
+- **The explorer of 1155.** `explorer.intuition.systems` redirects to
+  `intuition.edge.calderaexplorer.xyz`, which serves an Etherscan-compatible API at `/api` and no
+  Blockscout `/api/v2`. The check this file used on 13579, `/api/v2/smart-contracts/<address>`,
+  does not exist on 1155. Read on 2026-12-22: the verification actions answer (`checkverifystatus`
+  gives "Unknown GUID"), `getcontractcreation` names the MultiVault's creation, and
+  `getsourcecode` shows none of the MultiVault, its implementation, the Safe's singleton or the
+  `DelegationManager` as verified. Sourcify lists neither 1155 nor 13579. The runbook
+  (`spec/plan/dao-delegation-domain.md`, Mainnet launch, steps 3 and 4) verifies through
+  `--verify` on the broadcast and checks with `getsourcecode`; neither is rehearsed.
+
+security.md asks for a verification on "the Blockscout explorer", confirmed by polling its API:
+on 1155 the explorer is Caldera's, with the Etherscan-compatible API above. No `contract-reviewer`
+pass covers this section's commits; they change no source, script or deploy path.
