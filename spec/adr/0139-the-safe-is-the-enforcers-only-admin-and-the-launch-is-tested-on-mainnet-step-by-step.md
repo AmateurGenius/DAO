@@ -60,4 +60,8 @@ the Timelock's delay is 0, the Safe pauses the enforcer and upgrades it at once 
 - The graph script on 1155 runs before the deployment with the app's admins (`--admins`), so its
   batch files the two quests they scheduled and both take own votes from the deployment on; the
   Safe's schedule batch files each quest it schedules later.
-- The fork suites run against a fork of 1155. Issue #102 moves from testnet to the mainnet steps.
+- The launch's steps run as a fork suite against 1155 (`contracts/test/fork/MainnetLaunch.fork.t.sol`):
+  the graph by the Safe, the deployment, the Safe's schedule, a delegated vote, an own vote, the
+  pause and an upgrade. It shares its accounts, delegations and redemptions with the testnet
+  delegation suite (`DelegationFork.sol`); the testnet suites stay as regression suites. Issue
+  #102 moves from testnet to the mainnet steps.

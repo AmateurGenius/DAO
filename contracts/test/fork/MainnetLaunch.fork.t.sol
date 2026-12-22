@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 pragma solidity >=0.8.23 <0.9.0;
 
-import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import {Delegation} from "@delegation-framework/utils/Types.sol";
 
 import {DeployQuestVoteEnforcer, ISafe} from "../../script/DeployQuestVoteEnforcer.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
+import {QuestVoteEnforcerV2Mock} from "../mocks/QuestVoteEnforcerV2Mock.sol";
+import {DelegationFork} from "./DelegationFork.sol";
 
 /// @notice The settings a Safe 1.3.0 changes through a transaction to itself, which a test sends by
 ///         pranking the Safe.
@@ -22,17 +27,20 @@ interface ISafeSettings {
     function enableModule(address module) external;
 }
 
-/// @notice The mainnet launch on a fork of 1155 (spec ADRs 0138-0140). setUp sends, from the DAO's
-///         Safe, the calls the graph script prints for its batch (spec ADRs 0127, 0134), then the
-///         deploy script deploys with the settings it pins, the Safe its only admin. Runs only when
-///         `INTUITION_MAINNET_RPC` is set, against a local anvil fork; skipped otherwise.
-contract MainnetLaunchForkTest is Test {
-    IMultiVault internal constant VAULT = IMultiVault(0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e);
+/// @notice The mainnet launch on a fork of 1155, in its order (spec ADRs 0138-0140): setUp sends,
+///         from the DAO's Safe, the calls the graph script prints for its batch (spec ADRs 0127,
+///         0134); the deploy script deploys with the settings it pins, the Safe its only admin;
+///         then the Safe schedules a quest, a delegate votes, an owner votes, the Safe pauses and
+///         upgrades. Runs only when `INTUITION_MAINNET_RPC` is set, against a local anvil fork;
+///         skipped otherwise.
+contract MainnetLaunchForkTest is DelegationFork {
+    IMultiVault internal constant MAINNET_VAULT = IMultiVault(0x6E35cF57A41fA15eA0EaE9C33e751b01A784Fe7e);
     address internal constant SAFE = 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658;
     /// The atoms the graph's triples link, read on 1155 at block 12848864 (2026-12-22).
     bytes32 internal constant DAO_ATOM = 0x5dc027fe54ecf0c80c68c69ee2875d8cde2fbd969387845a516016b2784b4b52;
     bytes32 internal constant INTUITION_BOX = 0x2cf7041d688c5c89d3a3771388d500214ba46c74e91d45f1c40081693ff8f34c;
-    bytes32 internal constant COLLECTION = 0x70e9055f0120aafbcea9d002f814de8b2bfdd45440a7b1c4497e8f0d39cb9f6c;
+    /// The quests level, `Intuition.box Quest` (spec ADR 0123).
+    bytes32 internal constant MAINNET_COLLECTION = 0x70e9055f0120aafbcea9d002f814de8b2bfdd45440a7b1c4497e8f0d39cb9f6c;
     /// The two proposals of the collection the app's admins scheduled, which the batch files
     /// (spec ADR 0139): "Give actionable feedback" and "Implement a feedback".
     bytes32 internal constant QUEST_1 = 0xa9330e885dd2c61fb2e72afa090b8a80949976d9623181813bb532994cf9dc6b;
@@ -53,6 +61,16 @@ contract MainnetLaunchForkTest is Test {
     uint256 internal beforeTheGraph;
     bool internal hadTheGraph;
 
+    TimelockController internal timelock;
+    /// Whoever creates the fork's entries: who creates a term does not matter to the enforcer.
+    address internal fixtures = makeAddr("fixtureCreator");
+    /// The owner of a voice, and the delegate it names.
+    User internal owner;
+    User internal delegate;
+    /// `(entry1, best of, quest)` for each of the two quests: the terms a vote deposits on.
+    bytes32 internal entryOnQuest1;
+    bytes32 internal entryOnQuest2;
+
     function setUp() public {
         string memory rpc = vm.envOr("INTUITION_MAINNET_RPC", string(""));
         if (bytes(rpc).length == 0) {
@@ -63,61 +81,35 @@ contract MainnetLaunchForkTest is Test {
         if (forkBlock == 0) vm.createSelectFork(rpc);
         else vm.createSelectFork(rpc, forkBlock);
         assertEq(block.chainid, 1155, "not Intuition mainnet");
+        _checkTheFramework();
+        vault = MAINNET_VAULT;
+        collection = MAINNET_COLLECTION;
+        (, curveId) = vault.getBondingCurveConfig();
         script = new DeployQuestVoteEnforcer();
-        hadTheGraph = VAULT.isTermCreated(script.MAINNET_SUBDOMAIN_OF_ID());
+        hadTheGraph = vault.isTermCreated(script.MAINNET_SUBDOMAIN_OF_ID());
         beforeTheGraph = vm.snapshotState();
+        // The Safe holds no TRUST today: it receives the batch's costs and the schedules' deposits.
+        vm.deal(SAFE, 10 ether);
         _sendTheGraphBatchAsTheSafe();
     }
 
     /// The graph script's batch, in its order: the missing predicates, then the DAO triple, the
-    /// collection's domain triple, and the two quests' claims (spec ADR 0134). The Safe first
-    /// receives the costs, as it will on chain.
+    /// collection's domain triple, and the two quests' claims (spec ADR 0134).
     function _sendTheGraphBatchAsTheSafe() internal {
         string[5] memory predicates = [OF, IS_DOMAIN_OF, IS_SUBDOMAIN_OF, HAS_VOTING_ACCOUNT, HAS_DELEGATION_MANAGER];
         for (uint256 i; i < predicates.length; ++i) {
-            _atomAsTheSafe(predicates[i]);
+            _atom(SAFE, predicates[i]);
         }
-        bytes32 ofAtom = VAULT.calculateAtomId(bytes(OF));
-        bytes32 dao = _tripleAsTheSafe(DAO_ATOM, ofAtom, INTUITION_BOX);
-        _tripleAsTheSafe(COLLECTION, VAULT.calculateAtomId(bytes(IS_DOMAIN_OF)), dao);
-        bytes32 subdomainOf = VAULT.calculateAtomId(bytes(IS_SUBDOMAIN_OF));
-        _tripleAsTheSafe(QUEST_1, subdomainOf, COLLECTION);
-        _tripleAsTheSafe(QUEST_2, subdomainOf, COLLECTION);
-    }
-
-    function _atomAsTheSafe(string memory data) internal returns (bytes32 id) {
-        id = VAULT.calculateAtomId(bytes(data));
-        if (VAULT.isTermCreated(id)) return id;
-        uint256 cost = VAULT.getAtomCost();
-        bytes[] memory datas = new bytes[](1);
-        datas[0] = bytes(data);
-        uint256[] memory assets = new uint256[](1);
-        assets[0] = cost;
-        vm.deal(SAFE, SAFE.balance + cost);
-        vm.prank(SAFE);
-        VAULT.createAtoms{value: cost}(datas, assets);
-    }
-
-    function _tripleAsTheSafe(bytes32 s, bytes32 p, bytes32 o) internal returns (bytes32 id) {
-        id = VAULT.calculateTripleId(s, p, o);
-        if (VAULT.isTermCreated(id)) return id;
-        uint256 cost = VAULT.getTripleCost();
-        bytes32[] memory ss = new bytes32[](1);
-        bytes32[] memory ps = new bytes32[](1);
-        bytes32[] memory os = new bytes32[](1);
-        uint256[] memory assets = new uint256[](1);
-        ss[0] = s;
-        ps[0] = p;
-        os[0] = o;
-        assets[0] = cost;
-        vm.deal(SAFE, SAFE.balance + cost);
-        vm.prank(SAFE);
-        VAULT.createTriples{value: cost}(ss, ps, os, assets);
+        bytes32 dao = _triple(SAFE, DAO_ATOM, vault.calculateAtomId(bytes(OF)), INTUITION_BOX);
+        _triple(SAFE, MAINNET_COLLECTION, vault.calculateAtomId(bytes(IS_DOMAIN_OF)), dao);
+        bytes32 subdomainOf = vault.calculateAtomId(bytes(IS_SUBDOMAIN_OF));
+        _triple(SAFE, QUEST_1, subdomainOf, MAINNET_COLLECTION);
+        _triple(SAFE, QUEST_2, subdomainOf, MAINNET_COLLECTION);
     }
 
     /// A created term of the triple type (1), as the deploy script reads the DAO's.
     function _isTriple(bytes32 id) internal view returns (bool) {
-        return VAULT.isTermCreated(id) && VAULT.getVaultType(id) == 1;
+        return vault.isTermCreated(id) && vault.getVaultType(id) == 1;
     }
 
     function _safeAlone() internal pure returns (address[] memory list) {
@@ -129,16 +121,34 @@ contract MainnetLaunchForkTest is Test {
         return script.deploy(deployer, 1155, script.mainnetConfig(), SAFE, _safeAlone());
     }
 
+    /// The deployment, then what the launch's votes need: an entry on each quest, a session open
+    /// for delegates now (started 3 days ago, ends in 2), and an owner and a delegate onboarded as
+    /// the app onboards them.
+    function _launch() internal {
+        DeployQuestVoteEnforcer.Deployment memory d = _deploy();
+        enforcer = d.enforcer;
+        timelock = d.timelock;
+        admin = SAFE;
+        vm.deal(fixtures, 1 ether);
+        entry1 = _atom(fixtures, "mainnet-launch-fork-fixture: entry");
+        entryOnQuest1 = _triple(fixtures, entry1, BEST_OF, QUEST_1);
+        entryOnQuest2 = _triple(fixtures, entry1, BEST_OF, QUEST_2);
+        start = block.timestamp - 3 days;
+        end = block.timestamp + 2 days;
+        _onboard(owner, "mainnetOwner");
+        _onboard(delegate, "mainnetDelegate");
+    }
+
     /// The ids the deploy script pins are those the Safe's batch creates.
     function test_Graph_CreatesThePinnedIds() public view {
-        bytes32 ofAtom = VAULT.calculateAtomId(bytes(OF));
-        assertEq(VAULT.calculateTripleId(DAO_ATOM, ofAtom, INTUITION_BOX), script.MAINNET_DAO_ID());
+        bytes32 ofAtom = vault.calculateAtomId(bytes(OF));
+        assertEq(vault.calculateTripleId(DAO_ATOM, ofAtom, INTUITION_BOX), script.MAINNET_DAO_ID());
         assertTrue(_isTriple(script.MAINNET_DAO_ID()), "no DAO triple");
-        assertEq(VAULT.calculateAtomId(bytes(IS_SUBDOMAIN_OF)), script.MAINNET_SUBDOMAIN_OF_ID());
-        assertTrue(VAULT.isAtom(script.MAINNET_SUBDOMAIN_OF_ID()), "no is subdomain of atom");
+        assertEq(vault.calculateAtomId(bytes(IS_SUBDOMAIN_OF)), script.MAINNET_SUBDOMAIN_OF_ID());
+        assertTrue(vault.isAtom(script.MAINNET_SUBDOMAIN_OF_ID()), "no is subdomain of atom");
         bytes32 subdomainOf = script.MAINNET_SUBDOMAIN_OF_ID();
-        assertTrue(_isTriple(VAULT.calculateTripleId(QUEST_1, subdomainOf, COLLECTION)), "quest 1 not filed");
-        assertTrue(_isTriple(VAULT.calculateTripleId(QUEST_2, subdomainOf, COLLECTION)), "quest 2 not filed");
+        assertTrue(_isTriple(vault.calculateTripleId(QUEST_1, subdomainOf, MAINNET_COLLECTION)), "quest 1 not filed");
+        assertTrue(_isTriple(vault.calculateTripleId(QUEST_2, subdomainOf, MAINNET_COLLECTION)), "quest 2 not filed");
     }
 
     /// On 1155 `run` reads only `EXPECTED_CHAIN_ID`: every other variable holds a wrong value here,
@@ -274,5 +284,159 @@ contract MainnetLaunchForkTest is Test {
         address[] memory a = _safeAlone();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotASafe.selector, SAFE));
         script.deploy(deployer, 1155, c, SAFE, a);
+    }
+
+    ////////////////////////////// The launch, step by step (spec ADR 0139) //////////////////////////////
+
+    /// The Safe schedules the first quest, and a delegated vote counts its dates: the delegate's
+    /// browser key submits its delegation account's user operation, the deposit lands on the
+    /// owner's wallet, paid by the owner's voting account, and the delegation is used for the quest.
+    function test_Launch_ADelegatedVoteCountsTheSafesSchedule() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        uint256 budget = owner.va.balance;
+        bool ok = _redeemOp(
+            delegate,
+            _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_1))),
+            _asList(_depositExec(owner.wallet, entryOnQuest1, VOTE))
+        );
+        assertTrue(ok, "the delegated vote failed");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
+        assertEq(vault.getShares(owner.va, entryOnQuest1, curveId), 0, "shares on the voting account");
+        assertEq(vault.getShares(delegate.wallet, entryOnQuest1, curveId), 0, "shares on the delegate");
+        assertEq(owner.va.balance, budget - VOTE, "the voting account did not pay the vote");
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(voice), QUEST_1), "the delegation is not used");
+    }
+
+    /// An app admin's dates do not count: the Safe is the only admin (spec ADR 0139).
+    function test_Launch_RevertWhen_ADelegatedVoteNamesAnAppAdminsSchedule() public {
+        _launch();
+        vm.deal(APP_ADMIN, 1 ether);
+        _scheduleBy(APP_ADMIN, QUEST_1, start, end);
+        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        bytes[] memory ctx = _asList(_context(_chain2(voice, _link(owner)), _argsBy(QUEST_1, start, end, APP_ADMIN)));
+        bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest1, VOTE));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, APP_ADMIN));
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// A quest the Safe has not scheduled takes no delegated vote, though the graph filed it: the
+    /// Safe's dates exist for the first quest only.
+    function test_Launch_RevertWhen_TheSafeHasNotScheduledTheQuest() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        bytes[] memory ctx = _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_2)));
+        bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
+        bytes32 startAtom = vault.calculateAtomId(bytes(vm.toString(start)));
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.ScheduleTripleMissing.selector, QUEST_2, STARTS_ON, startAtom)
+        );
+        _redeemAs(delegate.dm, ctx, exec);
+    }
+
+    /// An own vote needs no schedule, only the quest's claim, which the graph batch filed for both
+    /// quests (spec ADRs 0134, 0139): the owner's browser key submits it.
+    function test_Launch_AnOwnVoteOnAQuestTheGraphFiled() public {
+        _launch();
+        uint256 budget = owner.va.balance;
+        bool ok = _redeemOp(
+            owner,
+            _asList(_context(_chain1(_link(owner)), _args(QUEST_2))),
+            _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE))
+        );
+        assertTrue(ok, "the own vote failed");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest2, curveId), 0, "no shares on the owner");
+        assertEq(vault.getShares(owner.va, entryOnQuest2, curveId), 0, "shares on the voting account");
+        assertEq(owner.va.balance, budget - VOTE, "the voting account did not pay the vote");
+    }
+
+    /// A quest the graph did not file takes no vote through the delegation account, not even the
+    /// owner's own (finding A-7).
+    function test_Launch_RevertWhen_AnOwnVoteIsOnAQuestNotFiled() public {
+        _launch();
+        bytes32 unfiled = _atom(fixtures, "mainnet-launch-fork-fixture: a proposal");
+        _triple(fixtures, unfiled, BEST_OF, collection);
+        bytes32 entryOnUnfiled = _triple(fixtures, entry1, BEST_OF, unfiled);
+        bytes[] memory ctx = _asList(_context(_chain1(_link(owner)), _args(unfiled)));
+        bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnUnfiled, VOTE));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, unfiled));
+        _redeemAs(owner.dm, ctx, exec);
+    }
+
+    /// The Safe pauses: every vote stops, own votes too; it unpauses and they resume (spec ADR 0110).
+    function test_Launch_TheSafePausesAndUnpauses() public {
+        _launch();
+        bytes[] memory ctx = _asList(_context(_chain1(_link(owner)), _args(QUEST_2)));
+        bytes[] memory exec = _asList(_depositExec(owner.wallet, entryOnQuest2, VOTE));
+        vm.prank(SAFE);
+        enforcer.pause();
+        assertTrue(enforcer.paused());
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _redeemAs(owner.dm, ctx, exec);
+        vm.prank(SAFE);
+        enforcer.unpause();
+        _redeemAs(owner.dm, ctx, exec);
+        assertGt(vault.getShares(owner.wallet, entryOnQuest2, curveId), 0, "the vote did not resume");
+    }
+
+    /// Nobody but the Safe pauses: not the deploying wallet, not an app admin.
+    function test_Launch_RevertWhen_AnotherAccountPauses() public {
+        _launch();
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, deployer));
+        enforcer.pause();
+        vm.prank(APP_ADMIN);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, APP_ADMIN));
+        enforcer.pause();
+    }
+
+    /// The Safe upgrades through the Timelock at delay 0, in one batch of two calls, the schedule
+    /// then the execution (spec ADR 0132). A delegation signed before votes after, and every
+    /// setting and role stays (spec ADR 0110).
+    function test_Launch_TheSafeUpgradesAndADelegationSignedBeforeVotes() public {
+        _launch();
+        _scheduleBy(SAFE, QUEST_1, start, end);
+        Delegation memory voice = _delegate(owner, delegate.dm, collection, CAP, 1);
+        address next = address(new QuestVoteEnforcerV2Mock());
+        bytes memory upgrade = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (next, ""));
+        vm.startPrank(SAFE);
+        timelock.schedule(address(enforcer), 0, upgrade, bytes32(0), bytes32(0), 0);
+        timelock.execute(address(enforcer), 0, upgrade, bytes32(0), bytes32(0));
+        vm.stopPrank();
+        address current = address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT))));
+        assertEq(current, next, "the upgrade did not land");
+        assertEq(QuestVoteEnforcerV2Mock(address(enforcer)).version(), 2);
+        assertEq(enforcer.owner(), SAFE);
+        assertEq(enforcer.pauser(), SAFE);
+        assertEq(enforcer.timelock(), address(timelock));
+        assertTrue(enforcer.isAdmin(SAFE), "the Safe is no longer an admin");
+        assertEq(enforcer.COLLECTION_ID(), MAINNET_COLLECTION);
+        assertEq(enforcer.SUBDOMAIN_OF_ID(), script.MAINNET_SUBDOMAIN_OF_ID());
+        bool ok = _redeemOp(
+            delegate,
+            _asList(_context(_chain2(voice, _link(owner)), _args(QUEST_1))),
+            _asList(_depositExec(owner.wallet, entryOnQuest1, VOTE))
+        );
+        assertTrue(ok, "the delegation signed before the upgrade does not vote");
+        assertGt(vault.getShares(owner.wallet, entryOnQuest1, curveId), 0, "no shares on the owner");
+    }
+
+    /// Nobody but the Safe upgrades: the deploying wallet cannot call the proxy, and an app admin
+    /// cannot schedule on the Timelock.
+    function test_Launch_RevertWhen_AnotherAccountUpgrades() public {
+        _launch();
+        address next = address(new QuestVoteEnforcerV2Mock());
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, deployer));
+        enforcer.upgradeToAndCall(next, "");
+        bytes memory upgrade = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (next, ""));
+        bytes32 proposer = timelock.PROPOSER_ROLE();
+        vm.prank(APP_ADMIN);
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, APP_ADMIN, proposer)
+        );
+        timelock.schedule(address(enforcer), 0, upgrade, bytes32(0), bytes32(0), 0);
     }
 }
