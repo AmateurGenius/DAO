@@ -159,10 +159,11 @@ Until both branches are merged, the steps use two checkouts:
    `schedule.json`.
 7. **The votes**, from small amounts (issue #102), through an app that reads `1155.json` and holds
    the app side of `feat/dao-domain-core`, with the Safe in `VITE_QUEST_ADMINS`. That app is either
-   a local one run from that checkout (`bun dev`), or the deployed one once the branch reaches
-   `main` through `dev`, a merge the lead developer and Jérémy decide; Coolify deploys `main`. An
-   own vote counts at any time. A delegated vote counts only inside the quest's window: for the
-   quest of 2026-12-28 to 2027-01-03, from 2026-12-31 00:00:00 UTC to 2027-01-02 23:59:59 UTC.
+   a local one run from that checkout (`bun dev`), or the deployed one once the branch, with step
+   5's `1155.json` committed on it, reaches `main` through `dev`, a merge the lead developer and
+   Jérémy decide; Coolify deploys `main`. The enforcer takes an own vote at any time, and a
+   delegated vote only inside the quest's window: for the quest of 2026-12-28 to 2027-01-03, from
+   2026-12-31 00:00:00 UTC to 2027-01-02 23:59:59 UTC.
 
 After the launch, the Safe raises the Timelock's delay to 7 days with the two transactions
 `contracts/script/RaiseUpgradeDelay.s.sol` prints, run from the `feat/enforcer-v2` checkout (ADRs
@@ -174,6 +175,7 @@ Timelock and the proxy in one block; step 5 without `--write`, on that broadcast
 the deployment step 3 made. The votes, the pause and the upgrade run in
 `contracts/test/fork/MainnetLaunch.fork.t.sol`. Not rehearsed: the browser wallet's signatures,
 `--slow`, the import of a batch file in the Safe's interface, and step 4.
+
 ## Open
 
 - **Decided by ADR 0134**: the predicates between levels. `is domain of` links the quests to the
