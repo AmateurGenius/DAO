@@ -23,7 +23,6 @@ const PROXY: Address = "0x7A9Ec1d04904907De0ED7b6839CcdD59c3716AC9";
 const IMPLEMENTATION: Address = "0x367761085BF3C12e5DA2Df99AC6E1a824612b8fb";
 const TIMELOCK: Address = "0x4C2F7092C2aE51D986bEFEe378e50BD4dB99C901";
 const SAFE: Address = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
-const OWNER: Address = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const ADMIN: Address = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
 const OTHER: Address = "0x868fE5943fc9F1f515b72601951eFA20B693Daf0";
 const PROXY_TX: Hex =
@@ -34,6 +33,9 @@ const COLLECTION: Hex =
   "0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659";
 const BEST_OF: Hex =
   "0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313";
+/** The `is subdomain of` atom, by its 1155 id: 13579 has none until the graph script creates it. */
+const SUBDOMAIN_OF: Hex =
+  "0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea";
 const STARTS_ON: Hex =
   "0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c";
 const ENDS_ON: Hex =
@@ -83,7 +85,11 @@ const BROADCAST = {
   commit: "d7ef74e",
 };
 
-/** The deployment as the deploy script makes it, read back on chain. */
+/**
+ * The deployment as the deploy script makes it, read back on chain: the Safe
+ * owns the admin list and pauses (ADR 0133), and the Timelock's delay is the
+ * launch's 0 (ADR 0132).
+ */
 const DEPLOYED: DeployedEnforcer = {
   implementation: IMPLEMENTATION,
   multiVault: VAULT,
@@ -91,16 +97,17 @@ const DEPLOYED: DeployedEnforcer = {
   daoId: DAO,
   collectionId: COLLECTION,
   bestOfId: BEST_OF,
+  subdomainOfId: SUBDOMAIN_OF,
   startsOnId: STARTS_ON,
   endsOnId: ENDS_ON,
   delegateOpens: 3n * DAYS,
   delegateCloses: DAYS,
-  owner: OWNER,
+  owner: SAFE,
   timelock: TIMELOCK,
   pauser: SAFE,
   paused: false,
   admins: [ADMIN, OTHER],
-  timelockDelay: 7n * DAYS,
+  timelockDelay: 0n,
   timelockRoles: {
     proposers: [SAFE],
     cancellers: [SAFE],
@@ -213,10 +220,20 @@ describe("deploymentProblems: what differs from the deploy script's deployment (
     ]);
   });
 
-  it("names a Timelock other than the record's, or a delay other than 7 days", () => {
+  it("names a Timelock other than the record's, or a delay neither the launch's 0 nor the raised 7 days (ADR 0132)", () => {
     expect(problems({ timelock: OTHER, timelockDelay: DAYS })).toEqual([
       `timelock() is ${OTHER}, not the Timelock ${TIMELOCK} the record created`,
-      "The Timelock's delay is 86400 seconds, not 604800",
+      "The Timelock's delay is 86400 seconds, neither the launch's 0 nor the raised 604800",
+    ]);
+  });
+
+  it("accepts the 7 days the Safe raises the delay to (ADRs 0132, 0141)", () => {
+    expect(problems({ timelockDelay: 7n * DAYS })).toEqual([]);
+  });
+
+  it("names an owner other than the pauser, since the script makes the DAO's Safe both (ADR 0133)", () => {
+    expect(problems({ owner: OTHER })).toEqual([
+      `owner() is ${OTHER}, not the pauser ${SAFE}: the deploy script makes the DAO's Safe both`,
     ]);
   });
 
@@ -227,13 +244,13 @@ describe("deploymentProblems: what differs from the deploy script's deployment (
           proposers: [SAFE, OTHER],
           cancellers: [],
           executors: [SAFE],
-          admins: [TIMELOCK, OWNER],
+          admins: [TIMELOCK, ADMIN],
         },
       }),
     ).toEqual([
       `The Timelock's proposers are ${SAFE}, ${OTHER}, not the pauser ${SAFE} alone`,
       `The Timelock's cancellers are none, not the pauser ${SAFE} alone`,
-      `The Timelock's admins are ${TIMELOCK}, ${OWNER}, not the Timelock alone`,
+      `The Timelock's admins are ${TIMELOCK}, ${ADMIN}, not the Timelock alone`,
     ]);
   });
 
@@ -249,10 +266,10 @@ describe("listedAdmins and roleMembers: the accounts the events leave listed", (
         { admin: ADMIN, listed: true },
         { admin: OTHER, listed: true },
         { admin: ADMIN, listed: false },
-        { admin: OWNER, listed: true },
+        { admin: SAFE, listed: true },
         { admin: ADMIN, listed: true },
       ]),
-    ).toEqual([OTHER, OWNER, ADMIN]);
+    ).toEqual([OTHER, SAFE, ADMIN]);
   });
 
   it("keeps each Timelock role's accounts granted and not revoked since", () => {
@@ -327,13 +344,25 @@ describe("enforcerManifest: the manifest the app reads, from the deployment (ADR
     ).toMatchObject({
       implementation: IMPLEMENTATION,
       delegationManager: FRAMEWORK.delegationManager,
-      owner: OWNER,
+      owner: SAFE,
       admins: [ADMIN, OTHER],
       deployTx: PROXY_TX,
       commit: "d7ef74e",
       delegateOpens: 259_200,
       delegateCloses: 86_400,
     });
+  });
+
+  it("records the `is subdomain of` id the graph script checks, and the Timelock's creation block the raise reads from (ADRs 0134, 0141)", () => {
+    expect(
+      enforcerManifest({
+        chainId: CHAIN_ID,
+        broadcast,
+        deployed: DEPLOYED,
+        previous: undefined,
+        predicates,
+      }),
+    ).toMatchObject({ subdomainOfId: SUBDOMAIN_OF, timelockBlock: 0x9c6327 });
   });
 
   it("keeps what the deployment does not set from the previous manifest, and replaces the rest", () => {
@@ -399,15 +428,16 @@ describe("readDeployedEnforcer: the proxy, its settings and its Timelock, read o
     DAO_ID: DAO,
     COLLECTION_ID: COLLECTION,
     BEST_OF_ID: BEST_OF,
+    SUBDOMAIN_OF_ID: SUBDOMAIN_OF,
     STARTS_ON_ID: STARTS_ON,
     ENDS_ON_ID: ENDS_ON,
     DELEGATE_OPENS: 3n * DAYS,
     DELEGATE_CLOSES: DAYS,
-    owner: OWNER,
+    owner: SAFE,
     timelock: TIMELOCK,
     pauser: SAFE,
     paused: false,
-    getMinDelay: 7n * DAYS,
+    getMinDelay: 0n,
   };
   const calls: string[] = [];
   const log = (blockNumber: bigint, logIndex: number, args: object) => ({

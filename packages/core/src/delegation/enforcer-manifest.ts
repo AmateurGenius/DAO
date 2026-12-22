@@ -27,8 +27,11 @@ import {
  * chain says what those contracts hold, and nothing is copied by hand.
  */
 
-/** The Timelock's delay the deploy script sets on every chain (ADR 0110). */
-export const UPGRADE_DELAY = 7n * 86_400n;
+/** The Timelock's delay the deploy script sets on every chain (ADR 0132). */
+export const LAUNCH_DELAY = 0n;
+
+/** The delay the Safe raises it to with `RaiseUpgradeDelay` (ADRs 0132, 0141). */
+export const RAISED_DELAY = 7n * 86_400n;
 
 /** OpenZeppelin `TimelockController` 5.0's roles, by the id it keys them with. */
 export const TIMELOCK_ROLES = {
@@ -75,6 +78,8 @@ export interface DeployedEnforcer {
   daoId: Hex;
   collectionId: Hex;
   bestOfId: Hex;
+  /** The `is subdomain of` predicate a quest is filed with (ADR 0134). */
+  subdomainOfId: Hex;
   startsOnId: Hex;
   endsOnId: Hex;
   delegateOpens: bigint;
@@ -97,11 +102,14 @@ export interface EnforcerManifest {
   questVoteEnforcer: Address;
   implementation: Address;
   timelock: Address;
+  /** The Timelock's creation block, where `RaiseUpgradeDelay` starts reading its logs (ADR 0141). */
+  timelockBlock: number;
   pauser: Address;
   delegationManager: Address;
   daoId: Hex;
   collectionId: Hex;
   bestOfId: Hex;
+  subdomainOfId: Hex;
   startsOnId: Hex;
   endsOnId: Hex;
   delegateOpens: number;
@@ -224,6 +232,7 @@ export async function readDeployedEnforcer(
     daoId,
     collectionId,
     bestOfId,
+    subdomainOfId,
     startsOnId,
     endsOnId,
     delegateOpens,
@@ -246,6 +255,7 @@ export async function readDeployedEnforcer(
     client.readContract({ ...proxy, functionName: "DAO_ID" }),
     client.readContract({ ...proxy, functionName: "COLLECTION_ID" }),
     client.readContract({ ...proxy, functionName: "BEST_OF_ID" }),
+    client.readContract({ ...proxy, functionName: "SUBDOMAIN_OF_ID" }),
     client.readContract({ ...proxy, functionName: "STARTS_ON_ID" }),
     client.readContract({ ...proxy, functionName: "ENDS_ON_ID" }),
     client.readContract({ ...proxy, functionName: "DELEGATE_OPENS" }),
@@ -286,6 +296,7 @@ export async function readDeployedEnforcer(
     daoId,
     collectionId,
     bestOfId,
+    subdomainOfId,
     startsOnId,
     endsOnId,
     delegateOpens,
@@ -319,7 +330,8 @@ const only = (accounts: readonly Address[], account: Address) =>
 /**
  * What differs from the deployment the deploy script makes: an empty list
  * when the proxy, its settings and its Timelock are as the script sets them
- * (ADRs 0110, 0119, 0122).
+ * (ADRs 0110, 0119, 0122, 0132, 0133). The delay may also be the 7 days the
+ * Safe raised it to, so the manifest can be written again after the raise.
  */
 export function deploymentProblems(
   broadcast: BroadcastDeployment,
@@ -351,9 +363,16 @@ export function deploymentProblems(
     problems.push(
       `timelock() is ${deployed.timelock}, not the Timelock ${broadcast.timelock} the record created`,
     );
-  if (deployed.timelockDelay !== UPGRADE_DELAY)
+  if (
+    deployed.timelockDelay !== LAUNCH_DELAY &&
+    deployed.timelockDelay !== RAISED_DELAY
+  )
     problems.push(
-      `The Timelock's delay is ${deployed.timelockDelay} seconds, not ${UPGRADE_DELAY}`,
+      `The Timelock's delay is ${deployed.timelockDelay} seconds, neither the launch's ${LAUNCH_DELAY} nor the raised ${RAISED_DELAY}`,
+    );
+  if (!isAddressEqual(deployed.owner, deployed.pauser))
+    problems.push(
+      `owner() is ${deployed.owner}, not the pauser ${deployed.pauser}: the deploy script makes the DAO's Safe both`,
     );
   for (const role of ["proposers", "cancellers", "executors"] as const) {
     const accounts = deployed.timelockRoles[role];
@@ -467,11 +486,13 @@ export function enforcerManifest({
     questVoteEnforcer: broadcast.proxy,
     implementation: deployed.implementation,
     timelock: deployed.timelock,
+    timelockBlock: Number(broadcast.timelockBlock),
     pauser: deployed.pauser,
     delegationManager: deployed.delegationManager,
     daoId: deployed.daoId,
     collectionId: deployed.collectionId,
     bestOfId: deployed.bestOfId,
+    subdomainOfId: deployed.subdomainOfId,
     startsOnId: deployed.startsOnId,
     endsOnId: deployed.endsOnId,
     delegateOpens: Number(deployed.delegateOpens),
