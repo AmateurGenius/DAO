@@ -124,7 +124,11 @@ contract RaiseUpgradeDelayTest is Test {
     ////////////////////////////// Fixtures //////////////////////////////
 
     /// `emitter`'s logs among `recorded`, as a query for its address returns them.
-    function _asQueried(VmSafe.Log[] memory recorded, address emitter) internal view returns (VmSafe.EthGetLogs[] memory logs) {
+    function _asQueried(VmSafe.Log[] memory recorded, address emitter)
+        internal
+        view
+        returns (VmSafe.EthGetLogs[] memory logs)
+    {
         uint256 count;
         for (uint256 i; i < recorded.length; ++i) {
             if (recorded[i].emitter == emitter) ++count;
@@ -252,7 +256,9 @@ contract RaiseUpgradeDelayTest is Test {
         bytes32 upgrade = timelock.hashOperation(address(enforcer), 0, data, bytes32(0), bytes32(0));
         vm.warp(block.timestamp + 7 days - 1);
         vm.expectRevert(
-            abi.encodeWithSelector(TimelockController.TimelockUnexpectedOperationState.selector, upgrade, _readyBitmap())
+            abi.encodeWithSelector(
+                TimelockController.TimelockUnexpectedOperationState.selector, upgrade, _readyBitmap()
+            )
         );
         vm.prank(safe);
         timelock.execute(address(enforcer), 0, data, bytes32(0), bytes32(0));
@@ -276,8 +282,12 @@ contract RaiseUpgradeDelayTest is Test {
             schedule.data,
             abi.encodeCall(TimelockController.schedule, (address(timelock), 0, raise, bytes32(0), salt, 0))
         );
-        assertEq(execute.data, abi.encodeCall(TimelockController.execute, (address(timelock), 0, raise, bytes32(0), salt)));
-        assertEq(raiser.operationId(timelock, salt), timelock.hashOperation(address(timelock), 0, raise, bytes32(0), salt));
+        assertEq(
+            execute.data, abi.encodeCall(TimelockController.execute, (address(timelock), 0, raise, bytes32(0), salt))
+        );
+        assertEq(
+            raiser.operationId(timelock, salt), timelock.hashOperation(address(timelock), 0, raise, bytes32(0), salt)
+        );
     }
 
     /// `run` reads the Timelock, its creation block and the salt from the environment, asks for the
@@ -380,7 +390,9 @@ contract RaiseUpgradeDelayTest is Test {
         _raiseNow(bytes32(0));
         assertEq(timelock.getMinDelay(), 7 days);
         vm.expectRevert(
-            abi.encodeWithSelector(TimelockController.TimelockUnexpectedOperationState.selector, upgrade, _readyBitmap())
+            abi.encodeWithSelector(
+                TimelockController.TimelockUnexpectedOperationState.selector, upgrade, _readyBitmap()
+            )
         );
         vm.prank(safe);
         timelock.execute(address(enforcer), 0, data, bytes32(0), keccak256("left pending"));
