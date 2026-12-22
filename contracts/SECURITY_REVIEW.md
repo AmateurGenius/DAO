@@ -1463,3 +1463,163 @@ not had a `contract-reviewer` pass yet. Mainnet also needs the Safe on 1155 with
 a threshold of 2 or more, the final DAO term id, the user's acceptance of ADRs 0113-0119, and the
 user's confirmation. Before the first upgrade: the CI job (U-5) and the fork test from the
 deployed proxy (R-2).
+
+## Final reviewer pass before the testnet rehearsal (2026-12-22, commit `e7ede859`)
+
+**Reviewed:** 2026-12-22
+**Commit:** `e7ede859` on `feat/enforcer-v2`; its contract, script, test and layout sources are
+those of `67b962e0`
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `src/QuestVoteEnforcer.sol`, `src/interfaces/IMultiVault.sol`,
+`script/DeployQuestVoteEnforcer.s.sol`, `storage-layout/`, the suites and their mocks. Since the
+previous pass (`c8c4b09b`) the code changed for ADRs 0121 and 0122; ADR 0123 changed none. ADRs
+0120 and 0124, on `feat/enforcer-upgradeable`, were read for the threat model.
+**Toolchain:** forge 1.7.1, solc 0.8.23, Slither 0.11.5; OpenZeppelin 5.0.2 in both copies
+
+The pass found no critical, high or medium issue: two low findings (F-1, F-2) and three
+informational ones (F-3 to F-5), none of which blocks the testnet rehearsal. Every check below ran
+and passed, the three fork suites included.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 112 files, no compiler or forge-lint warning |
+| `forge test` | 225 pass, 0 fail: `QuestVoteEnforcer.t.sol` 184, `QuestVoteEnforcer.upgrade.t.sol` 23, `QuestVoteEnforcer.layout.t.sol` 8, `QuestVoteEnforcer.invariant.t.sol` 10 (8 invariants at 128 runs of 256 calls, and 2 unit tests); the fork suites skip without an RPC |
+| The fork suites, one file at a time, against a local `anvil --fork-url https://testnet.rpc.intuition.systems/http` (block 10,248,563) | `QuestVoteEnforcer.fork.t.sol` 47, `DeployQuestVoteEnforcer.fork.t.sol` 24, `DelegationManager.fork.t.sol` 29: 100 pass, 0 fail |
+| `forge coverage --no-match-path 'test/fork/*'` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (258/258), branches (51/51), functions (38/38) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `slither . --foundry-compile-all --filter-paths "dependencies\|test\|script"` | 40 results, no high, with the detectors and counts triaged under "Slither (0.11.5)" above |
+| `slither-check-upgradeability . QuestVoteEnforcer --proxy-name ERC1967Proxy --foundry-compile-all` | 12 detectors, 1 informational result: the implementation "needs to be initialized by `initialize`" |
+| The same, with `--new-contract-name QuestVoteEnforcerV2Mock` | 26 detectors, 2 informational results, that message for each contract; no shadowing and no selector collision |
+
+### Gas
+
+`beforeHook` in the proxy's frame, read from `-vvvv` traces, reproduces the ten unit rows of the
+"Now" column above, from 2,131 gas for a paused vote to 108,409 for a live delegate link; the
+owner's row is `test_Owner_CounterTriplePasses` (31,686). The four whole fork tests that section
+cites reproduce too, from 516,222 for a delegated vote to 1,613,230 for the linked delegation of
+the DM suite; its fork rows and deployment figures were not traced again. `forge test
+--gas-report` (unit suites) puts the implementation's deployment at 3,427,081 gas for 15,737
+bytes of init code, and `forge build --sizes` gives 15,481 bytes of runtime code, 9,095 under the
+EIP-170 limit. `initialize` costs at most 342,233 gas, `setAdmin` 26,683, `pause` 25,924,
+`unpause` 8,761 and `upgradeToAndCall` at most 22,588. On the fork, the deploy script's `run`
+costs 5,141,254 gas for its guards and its three deployments.
+
+### Threat model (security.md), on the final code
+
+**Reentrancy: clean.** `beforeHook` calls only `view` and `pure` functions of the MultiVault and
+of the settings' DelegationManager, all compiled to `STATICCALL`. Its one write, the use flag,
+follows them (`src/QuestVoteEnforcer.sol:636-640`). The only `delegatecall` is OpenZeppelin's
+`upgradeToAndCall`, after `_authorizeUpgrade`.
+
+**Access control: clean.** Slither's `vars-and-auth` printer ties `upgradeToAndCall` to the
+Timelock, `pause` and `unpause` to the pauser, and `beforeHook` to the settings'
+DelegationManager. `setAdmin` and the ownership transfer go through OpenZeppelin's `_checkOwner`.
+The three hooks `CaveatEnforcer` leaves empty (`beforeAllHook`, `afterHook`, `afterAllHook`)
+write and emit nothing, so they need no guard.
+
+**Integer arithmetic: clean.** No `unchecked`, no division; ADR 0121 adds an address comparison.
+
+**Input validation: clean.** ADR 0121's comparison runs before either witness is read on the vault
+(`src/QuestVoteEnforcer.sol:742-744`), and `initialize` refuses a zero or codeless
+DelegationManager (`:323-328`). A chain gives each link its own caveat args, which the
+delegation's hash does not cover (`CAVEAT_TYPEHASH` is `Caveat(address enforcer,bytes terms)`),
+so the manager link and the delegation under it may witness two different admins. Each link still
+needs `block.timestamp` inside its own admin's whole window, and the term ids pin one quest for
+every link (`_validateEntries`), so ADR 0121 holds link by link.
+
+**Front-running / MEV: clean.** The caller check adds no ordering dependency.
+
+**Signature replay: clean.** The enforcer verifies no signature, and the proxy keeps its address
+across upgrades.
+
+**Oracles / external data: unchanged.** One listed admin's start and end bound a delegated vote's
+window. A compromised admin, or an owner who lists one, opens or shifts windows and moves no
+TRUST, and `setAdmin(admin, false)` removes it.
+
+**DoS via unbounded loops: clean.** The bounds stay 32 term ids, 12 digits and 16 initial admins,
+and no loop is new.
+
+**Upgradeability.** The five properties `security.md` names hold:
+
+- `_authorizeUpgrade` passes for the Timelock only (`src/QuestVoteEnforcer.sol:621-623`), and
+  `upgradeToAndCall` runs through the proxy only.
+  `testFuzz_RevertWhen_UpgradeByAnyoneButTheTimelock`, `test_RevertWhen_TheOwnerUpgrades`,
+  `test_RevertWhen_TheSafeUpgradesWithoutTheTimelock` and
+  `test_RevertWhen_UpgradeToAndCallRunsOnTheImplementation` pin it.
+- `initialize` runs once, inside the proxy's constructor
+  (`script/DeployQuestVoteEnforcer.s.sol:147-150`), and never on the implementation, whose
+  constructor disables initializers (`src/QuestVoteEnforcer.sol:303-305`). Three tests pin it:
+  twice on the proxy, once on the implementation, and again after an upgrade.
+- The storage is one ERC-7201 namespace: `cast index-erc7201 intuition-box.storage.QuestVoteEnforcer`
+  gives `STORAGE_LOCATION` (`:283`), and the probe lists 12 members at slots 0-11, with
+  `delegationManager` at 11. Recomputed, the four OpenZeppelin namespaces and the three ERC-1967
+  slots fall outside slots 0-11. The 13579 manifest lists only the fixed enforcer `0xEF4b…28C6` of
+  2026-12-08, so the baseline regenerated for ADR 0122 replaced no deployed layout. The rule's
+  wording is F-2.
+- A delegation signed before an upgrade still votes after it. On the fork,
+  `test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter` keeps a used collection voice used across
+  the upgrade and votes with a DAO voice signed before it; a unit test does the same.
+- With ADR 0124's Safe (2 signatures of 3, no funds), two stolen keys pause at once and queue an
+  upgrade that lands 7 days later at the earliest, as "What a compromised Safe can do, and what
+  members do then" describes. A module on that Safe needs no key at all (F-1).
+
+**Events: clean.** The use flag pairs with `DelegationUsed` (`src/QuestVoteEnforcer.sol:575-576`),
+the admin list with `AdminSet` (`:647-648`) and the settings with `SettingsInitialized` (`:356`).
+OpenZeppelin emits `Initialized`, the ownership events, `Paused`, `Unpaused` and `Upgraded`.
+
+### Revert paths
+
+The contract declares 35 custom errors and raises each of them, and every revert site in its own
+code has a named test that asserts the selector (F-5 covers two inherited ones). The errors of
+ADRs 0121 and 0122 are asserted with their arguments. `ScheduleAdminsDiffer` has 6 assertions:
+both orders, the window neither admin set, an end holder who is not listed, and two fuzz tests
+over any two accounts. `NotDelegationManager` has 7: any caller (fuzzed, no flag written), any
+data (fuzzed), another manager with code, the wallet itself, and 3 on the implementation.
+`NoCodeAt` has 2 in `initialize`, one of them fuzzed over accounts without code, and 3 in the
+deploy fork suite. The invariant campaign witnesses one admin and always calls as the
+DelegationManager, so ADRs 0121 and 0122 rest on those fuzz tests. Neither rule depends on state
+carried between calls, which a fuzz over one call covers.
+
+### Maturity scorecard, refreshed (Trail of Bits, 0-4)
+
+The framework caps a category at Moderate while one of its Moderate requirements is unmet.
+
+| Category | Rating | Evidence |
+| --- | --- | --- |
+| Arithmetic | Satisfactory (3) | As on 2026-12-06: no `unchecked`, no division, the parser bounded to 12 digits, the window written without subtraction, both edges fuzzed |
+| Auditing | Moderate (2) | An event for every write, and `DelegationUsed` now comes only from the canonical manager; nothing yet shows members every queued Timelock operation (R-8), and no monitoring plan is written |
+| Authentication / access controls | Satisfactory (3) | Upgrades through the Timelock only, the Safe as pauser, the canonical manager as the only caller, each refusal fuzzed; the owner is still one wallet |
+| Complexity management | Satisfactory (3) | 775 lines, one check per private function, five parents whose state, where they have any, sits in their own namespaces |
+| Decentralization | Moderate (2) | An upgrade needs 2 of 3 Safe signers and 7 days, inside which members can revoke; one wallet, the owner, changes the admin list at any time, which opens or shifts windows and moves no TRUST |
+| Documentation | Satisfactory (3) | ADRs 0110-0124, NatSpec on every external function and event, this record; F-2 is one stale rule, and no `contracts/README` gives the build and the fork setup |
+| Transaction ordering risks | Satisfactory (3) | As on 2026-12-06: the first use among a delegate and its sub-delegates is the only race, and schedules are read live |
+| Low-level manipulation | Satisfactory (3) | Strong (4) on 2026-12-06: one `memory-safe` assembly line now sets the ERC-7201 slot, OpenZeppelin's idiom, and the layout test reads every member at its slot |
+| Testing and verification | Moderate (2) | Satisfactory (3) on 2026-12-06 with the same gap: 325 tests, 100% coverage, 8 invariants and 100 fork tests, and no CI job runs any of them (U-5) |
+
+The average is 2.7 of 4; a CI job for the suites (U-5) lifts testing to Satisfactory.
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| F-1 | Low | `script/DeployQuestVoteEnforcer.s.sol:182-190` (`_checkSafe`) | A Safe v1.4.1 runs any call an enabled module sends through `execTransactionFromModule`, with no signature. A Safe created on 1155 with a module, enabled by the `to` and `data` of its `setup` or later, passes `_checkSafe`, which reads `getThreshold()` only. The log shows its threshold and signers and omits its modules. The module's holder then pauses every vote at once, and schedules and executes upgrades, which still wait 7 days: one party in control, which ADR 0119's guard exists to refuse | On 1155, `_checkSafe` also calls `getModulesPaginated(address(0x1), 1)`, refuses a non-empty page and logs it; or step 3 of "Deployment" reads it before the proxy is announced. Same class as R-1. Whether the three signers are three independent people is the user's check (ADR 0124): no read on chain shows it |
+| F-2 | Low | `src/QuestVoteEnforcer.sol:120-121` and `:125-126`, `storage-layout/check.sh:7-8`, ADR 0114 (line 27), ADR 0118 (line 30), step 2 of "Upgrade procedure" above | The append-only rule says a later version adds members "after `used`", and `delegationManager` now follows `used`, at slot 11. A version that inserts its member between the two moves `delegationManager` to slot 12, which holds zero, so every vote through the enforcer reverts `NotDelegationManager` until a second upgrade, 7 days later. `check.sh` and `test_Layout_DelegationManagerIsAppendedAtOffset11` catch the move, and no CI job runs them (U-5). The NatSpec ships in the verified source, so fixing it after the deployment takes an upgrade | Write "after the last member, `delegationManager` since ADR 0122" in those places before the mainnet deployment; ADRs 0114 and 0118 are still Proposed, so they can change |
+| F-3 | Info | `packages/core/scripts/setup-mainnet.ts:395-414`, `packages/core/src/delegation/delegation.fork.test.ts:484-498` | Both still deploy the enforcer with the old constructor's arguments `(config, owner, admins)`, from a `Config` without `delegationManager`. viem 2.58.10's `encodeDeployData` throws `AbiConstructorParamsNotFoundError`, since the implementation's constructor takes none, so `setup-mainnet.ts --with-enforcer` stops at its step 2 and the fork test fails in its setup. Neither would deploy the proxy or the Timelock (ADR 0119's consequence) | Deploy only with `script/DeployQuestVoteEnforcer.s.sol`, and port or remove the enforcer step of both. After the rehearsal, `packages/core/deployments/13579.json` records the proxy, the implementation, the Timelock, the pauser, `DAO_ID` and the DelegationManager |
+| F-4 | Info | `packages/core/src/delegation/delegation-window.ts:128-142` | Still the case at `e7ede859`, as "Decided after PR #83" records: the app takes each date's first valid witness on its own. Once two listed admins hold dates of one quest on the default curve, it can pair them, and the vote reverts `ScheduleAdminsDiffer`. It fails closed; the 13579 manifest lists two admins today | Take both witnesses from one admin before the rehearsal, or keep each rehearsal quest's dates with one admin |
+| F-5 | Info | `test/QuestVoteEnforcer.t.sol:753-764` (`test_OwnershipTransfersInTwoSteps`, the happy path only) | No test asserts the inherited refusals of `transferOwnership` by anyone but the owner and of `acceptOwnership` by anyone but the pending owner. Both are OpenZeppelin 5.0.2's, unmodified, and they guard the role that keeps the admin list | Two unit tests asserting `OwnableUnauthorizedAccount(caller)`, so a later version that overrides either function cannot drop the check unseen |
+
+Open from earlier passes, unchanged at `e7ede859`: U-5 (Low: `.github/workflows/ci.yml` runs no
+`forge`, no `check.sh` and no Slither), R-8 (the app's view of every queued Timelock operation),
+R-11 (ADRs 0113-0119 still Proposed) and R-12 (the app's copy for a DAO-level delegation).
+
+### Verdict
+
+**PASS.** This pass covers the code of ADRs 0121 and 0122, which the verdict above left without a
+`contract-reviewer` pass, and nothing it found blocks the testnet rehearsal. Before the mainnet
+deployment, a change fixes F-1 and F-2 or the user accepts them in writing. F-2 sits in the
+contract's NatSpec, so a later fix takes an upgrade, and F-1 is one more read in the script or in
+the read-back. Re-reviewing a comment-only fix of F-2 takes `forge build`, `check.sh` and the
+diff. Mainnet still needs ADR 0124's Safe, the final DAO term id, the user's acceptance of ADRs
+0113-0119 and the user's confirmation.
