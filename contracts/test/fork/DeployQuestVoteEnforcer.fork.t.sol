@@ -290,6 +290,20 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         script.deploy(key, 1155, c, coFounder, safe, a);
     }
 
+    /// A wallet upgraded with EIP-7702 is refused whatever its delegate answers: here it points at
+    /// a Safe-like contract with a threshold of 2, yet the wallet's own key still signs alone.
+    function test_RevertWhen_TheSafeIsAWalletUpgradedWithEip7702OnMainnet() public {
+        vm.chainId(1155);
+        address[] memory signers = new address[](2);
+        signers[0] = makeAddr("signer1");
+        signers[1] = makeAddr("signer2");
+        vm.etch(safe, abi.encodePacked(hex"ef0100", address(new SafeMock(2, signers))));
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotASafe.selector, safe));
+        script.deploy(key, 1155, c, coFounder, safe, a);
+    }
+
     /// Another contract pasted as the Safe, here the MultiVault, is refused.
     function test_RevertWhen_TheSafeIsAnotherContractOnMainnet() public {
         vm.chainId(1155);

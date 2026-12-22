@@ -1174,10 +1174,11 @@ cannot upgrade or pause.
   only through the Timelock, after the current delay.
 - **The deploy script** deploys the implementation, the Timelock (admin `address(0)`, the Safe as
   proposer, canceller and executor) and the proxy with its `initialize` call; the deploying key
-  keeps no role (fork test). On 1155 it refuses a Safe address without code (`NoCodeAt`), an
-  account whose code answers no `getThreshold()` (a wallet upgraded with EIP-7702, another
-  contract: `NotASafe`), and a Safe that fewer than 2 signers drive (`SafeThresholdTooLow`), then
-  logs the threshold and the signers (ADR 0119). Only the script holds the 7-day delay at
+  keeps no role (fork test). On 1155 it refuses a Safe address without code (`NoCodeAt`), a
+  wallet upgraded with EIP-7702 whatever its delegate answers, since its own key still signs
+  alone, an account whose code answers no `getThreshold()` (both `NotASafe`), and a Safe that
+  fewer than 2 signers drive (`SafeThresholdTooLow`), then logs the threshold and the signers
+  (ADR 0119). Only the script holds the 7-day delay at
   deployment: `initialize` accepts any Timelock address.
 
 ### The DAO level and the pause
@@ -1200,7 +1201,9 @@ cannot upgrade or pause.
   pause. On the fork: a paused delegated vote, self-delegation and manager-link own vote revert,
   the browser key's user operation reports `EnforcedPause`, and a deposit from the wallet
   directly lands. The invariant campaign pauses, unpauses and upgrades at random: no vote passes
-  while paused, and no pause or upgrade clears a use flag.
+  while paused, and no pause or upgrade clears a use flag. Its two implementations share V1's
+  code and layout, so that second invariant guards V1's own code; a later version's layout is
+  `storage-layout/check.sh`'s to check.
 
 ### Slither (0.11.5)
 
@@ -1269,7 +1272,7 @@ Deployment: the implementation 3,035,487 gas and 15,299 bytes (was 10,652 bytes 
 | `test/QuestVoteEnforcer.layout.t.sol` | 7 |
 | `test/QuestVoteEnforcer.invariant.t.sol` | 8 invariants (128 runs of 256 calls) + 2 unit |
 | `test/fork/QuestVoteEnforcer.fork.t.sol` | 44 |
-| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 21 |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 22 |
 | `test/fork/DelegationManager.fork.t.sol` | 29 |
 
 All pass; the fork suites ran one file at a time against a local anvil fork of 13579. `forge
@@ -1301,7 +1304,7 @@ no delay; and value sent with an upgrade always reverts.
 
 | ID | Severity | Finding | Disposition |
 | --- | --- | --- | --- |
-| R-1 | Low | The mainnet Safe guard accepted any account with code, a wallet upgraded with EIP-7702 included (ADR 0106): one key could take the pause and the upgrades | Fixed: `getThreshold()` of 2 or more on 1155 (ADR 0119), with fork tests |
+| R-1 | Low | The mainnet Safe guard accepted any account with code, a wallet upgraded with EIP-7702 included (ADR 0106): one key could take the pause and the upgrades | Fixed: `getThreshold()` of 2 or more on 1155, and no EIP-7702 designator, which the reviewer's second pass showed passing with a delegate answering 2 (ADR 0119), with fork tests |
 | R-2 | Low | Neither `forge inspect` nor `slither-check-upgradeability` sees inside the ERC-7201 struct; only the slot test caught a swap, and the same change could edit it | Fixed: the struct baseline in `check.sh`, append-only in review (ADR 0118). Before the first upgrade, a fork test upgrades the deployed proxy (procedure, step 2) |
 | R-3 | Low | The upgrade procedure left a version's `reinitializer` open to anyone between the upgrade and the setup | Fixed: the procedure, and the V2 mock's guarded setup with its tests |
 | R-4 | Low | ADR 0110's "CI compares the storage layout between versions" is not met | Open (U-5) |

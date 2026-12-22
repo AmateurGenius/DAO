@@ -337,7 +337,9 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.acceptedWhilePaused(), 0);
     }
 
-    /// No pause and no upgrade clears a use flag (ADRs 0004, 0110).
+    /// No pause and no upgrade clears a use flag (ADRs 0004, 0110). Both implementations run V1's
+    /// code on V1's layout, so this guards V1's own code; a later version's layout is
+    /// `storage-layout/check.sh`'s to check.
     function invariant_NoFlagIsEverCleared() public view {
         for (uint256 h; h < 3; ++h) {
             for (uint256 q; q < 2; ++q) {

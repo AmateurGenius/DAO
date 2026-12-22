@@ -49,8 +49,8 @@ contract DeployQuestVoteEnforcer is Script {
     /// @notice A deployment term id is not a created triple on the vault (an atom, a counter-triple
     ///         or an unknown id).
     error NotATriple(string name, bytes32 termId);
-    /// @notice `SAFE_ADDRESS` on mainnet holds code that does not answer `getThreshold()` as a Safe
-    ///         does: a wallet upgraded with EIP-7702, or another contract.
+    /// @notice `SAFE_ADDRESS` on mainnet is a wallet upgraded with EIP-7702, whatever its delegate
+    ///         answers, or holds code that does not answer `getThreshold()` as a Safe does.
     error NotASafe(address account);
     /// @notice `SAFE_ADDRESS` on mainnet is a Safe that fewer than `MIN_SAFE_THRESHOLD` signers drive.
     error SafeThresholdTooLow(address safe, uint256 threshold);
@@ -163,11 +163,15 @@ contract DeployQuestVoteEnforcer is Script {
         }
     }
 
-    /// @dev Code alone does not make a Safe: a wallet upgraded with EIP-7702 has code too. A
-    ///      low-level call, so an account whose code answers nothing, or not one word, is refused
-    ///      with `NotASafe` instead of reverting in the decoder.
+    /// @dev Code alone does not make a Safe: a wallet upgraded with EIP-7702 has code too, its
+    ///      delegation designator (`0xef0100` and the delegate's address, 23 bytes), and its own key
+    ///      still signs alone whatever the delegate answers. The threshold is read with a low-level
+    ///      call, so an account whose code answers nothing, or not one word, is refused with
+    ///      `NotASafe` instead of reverting in the decoder.
     function _checkSafe(address safe) private view {
-        if (safe.code.length == 0) revert NoCodeAt(safe);
+        bytes memory code = safe.code;
+        if (code.length == 0) revert NoCodeAt(safe);
+        if (code.length == 23 && code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00) revert NotASafe(safe);
         (bool answered, bytes memory answer) = safe.staticcall(abi.encodeCall(ISafe.getThreshold, ()));
         if (!answered || answer.length != 32) revert NotASafe(safe);
         uint256 threshold = abi.decode(answer, (uint256));

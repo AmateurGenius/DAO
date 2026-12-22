@@ -25,8 +25,10 @@ from the environment and checks what it can on chain before anything is sent.
 - **The delay is a constant**, `UPGRADE_DELAY = 7 days` on every chain, like the window offsets.
 - **The owner is unchanged**: `ENFORCER_OWNER_ADDRESS` keeps the admin list (ADR 0005).
 - **New guards**: `DAO_TERM_ID` must be a created triple (vault type 1, not an atom or a
-  counter-triple). On mainnet 1155 the Safe must hold code and answer `getThreshold()` with at
-  least `MIN_SAFE_THRESHOLD = 2`, so that no single wallet pauses or upgrades (ADR 0110). The
+  counter-triple). On mainnet 1155 the Safe must hold code, must not be a wallet upgraded with
+  EIP-7702 (its code the 23-byte delegation designator, whatever the delegate answers, since the
+  wallet's own key still signs alone), and must answer `getThreshold()` with at least
+  `MIN_SAFE_THRESHOLD = 2`, so that no single wallet pauses or upgrades (ADR 0110). The
   guards of ADR 0008 stay: the chain id, code at the MultiVault, and four created atoms.
 - **The log** prints the proxy, the implementation, the Timelock, the delay, the Safe, on
   mainnet its threshold and signers, the pauser, the DAO id, the MultiVault, the owner and the
