@@ -31,9 +31,10 @@ import {IMultiVault} from "./interfaces/IMultiVault.sol";
 ///      before it is trusted (spec ADR 0008). The use flag is keyed by `msg.sender`, like the
 ///      framework's stateful enforcers, then by the link's delegation hash. Since spec ADR 0122
 ///      `msg.sender` is always the DelegationManager; the key stays, so `isUsed` and the storage keep
-///      their shape and a version that accepts another manager needs no migration. The manager link sets no flag; every chain runs the hook of the first link the
-///      owner's delegation manager signed with that link's hash, so a delegate and its
-///      sub-delegates share that link's use (ADR 0004; reasoning in SECURITY_REVIEW.md). UUPS: the
+///      their shape and a version that accepts another manager needs no migration. The manager
+///      link sets no flag; every chain runs the hook of the first link the owner's delegation
+///      manager signed with that link's hash, so a delegate and its sub-delegates share that
+///      link's use (ADR 0004; reasoning in SECURITY_REVIEW.md). UUPS: the
 ///      settings, the roles and every flag live in the proxy's ERC-7201 namespace
 ///      (`QuestVoteEnforcerStorage`, spec ADR 0114), set once by `initialize`; the implementation's
 ///      constructor disables initializers, so the implementation itself never holds state.
