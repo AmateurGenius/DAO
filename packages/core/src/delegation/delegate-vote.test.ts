@@ -951,6 +951,103 @@ describe('planDelegateVote: chains through delegation accounts (spec/plan/delega
     expect(plan.casts).toHaveLength(1);
   });
 
+  describe("the DAO level (ADR 0112)", () => {
+    const DAO: Hex = `0x${"da".repeat(32)}`;
+    const WITH_DAO: QuestVoteEnforcerConfig = { ...CONFIG, daoId: DAO };
+    const aOnDao = linked(A, mlA, A, C, "2a", {
+      domainId: DAO,
+      delegateLink: cLink,
+    });
+    const dOnDao = linked(D, mlD, D, B, "2b", {
+      domainId: DAO,
+      cap: parseEther("2"),
+    });
+    const relayed = (domainId: Hex, n: string) =>
+      linked(D, dOnDao, B, C, n, {
+        domainId,
+        cap: parseEther("0.5"),
+        delegateLink: cLink,
+      });
+
+    it("casts a delegation on the DAO, on a deployment with the DAO level", async () => {
+      const plan = await planDelegateVote(
+        chainReads(),
+        input({
+          config: WITH_DAO,
+          carried: [{ chain: [aOnDao, mlA], owner: A }],
+        }),
+      );
+      expect(plan.notCast).toEqual([]);
+      expect(plan.casts.map((c) => c.owner)).toEqual([A]);
+    });
+
+    it("casts a relay narrowed from the DAO to the quest, and leaves out one narrowed to another quest", async () => {
+      const toQuest = relayed(QUEST, "2c");
+      const toOther = relayed(OTHER_QUEST, "2d");
+      const plan = await planDelegateVote(
+        chainReads(),
+        input({
+          config: WITH_DAO,
+          carried: [
+            { chain: [toQuest, dOnDao, mlD], owner: D },
+            { chain: [toOther, dOnDao, mlD], owner: D },
+          ],
+        }),
+      );
+      expect(plan.casts.map((c) => c.chain[0])).toEqual([toQuest]);
+      expect(plan.notCast).toEqual([
+        {
+          owner: D,
+          delegationHash: getDelegationHashOffchain(toOther),
+          reason: "out-of-domain",
+        },
+      ]);
+    });
+
+    it("leaves a delegation on the DAO’s id out of domain on a deployment with no DAO level", async () => {
+      const plan = await planDelegateVote(
+        chainReads(),
+        input({ carried: [{ chain: [aOnDao, mlA], owner: A }] }),
+      );
+      expect(plan.notCast).toEqual([
+        {
+          owner: A,
+          delegationHash: getDelegationHashOffchain(aOnDao),
+          reason: "out-of-domain",
+        },
+      ]);
+      expect(plan.call).toBeNull();
+    });
+
+    it("refuses any other domain, whatever triple links it to the quest or the DAO (ADR 0031)", async () => {
+      const topic = linked(A, mlA, A, C, "2e", {
+        domainId: TOPIC,
+        delegateLink: cLink,
+      });
+      const reads = chainReads();
+      const tripleIds = await Promise.all(
+        [
+          [QUEST, CONFIG.bestOfId, TOPIC],
+          [TOPIC, CONFIG.bestOfId, DAO],
+        ].map((args) =>
+          reads.readContract({
+            address: MULTIVAULT,
+            functionName: "calculateTripleId",
+            args,
+          }),
+        ),
+      );
+      const plan = await planDelegateVote(
+        chainReads({ domainTriples: new Set(tripleIds.map(String)) }),
+        input({
+          config: WITH_DAO,
+          carried: [{ chain: [topic, mlA], owner: A }],
+        }),
+      );
+      expect(plan.notCast.map((n) => n.reason)).toEqual(["out-of-domain"]);
+    });
+  });
+
   it("leaves out a voice whose delegate link is disabled (DelegateLinkDisabled, ADR 0039)", async () => {
     const plan = await planDelegateVote(
       chainReads({ disabled: new Set([cLink.toLowerCase()]) }),
