@@ -3,7 +3,8 @@
 **Status:** Proposed (Claude, 2026-12-22)
 **Date:** 2026-12-22
 **Follows:** 0126 (the enforcer is deployed by the Foundry script only), 0112 (the DAO level),
-0119 (the deploy script), 0134 (the DAO's domains), 0136 (the ids pinned), 0138 (who signs)
+0119 (the deploy script), 0134 (the DAO's domains), 0136 (the ids pinned), 0138 (who signs),
+0132, 0133 and 0141 (the Timelock's delay and the Safe's roles)
 **Details:** `packages/core/scripts/setup-enforcer-graph.ts`,
 `packages/core/src/delegation/enforcer-graph.ts`,
 `packages/core/scripts/write-enforcer-manifest.ts`,
@@ -18,6 +19,14 @@ the DAO's triple `(DAO, of, intuition.box)` (ADR 0112), which neither network ho
 delegation accounts' predicates (`has voting account`, `has delegation manager`), which the
 removed deployment step created. The rehearsal on testnet 13579 needs the DAO's triple too, and
 `setup-mainnet.ts` runs on mainnet only.
+
+Foundry's broadcast record names each contract the deploy script created, its transaction's hash,
+and the receipts the node returned. On 2026-12-22, a broadcast of the deploy script on a local
+anvil fork of 1155, sent without `--slow`, had the Timelock and the proxy mined in one block, and
+forge 1.7.1 wrote their hashes crosswise: the Timelock's entry, nonce 2413, named
+`0xa19537d40d7f617769bc833c149249dec239ef576bf91f6cd6e2a3f706118375`, whose receipt created the
+proxy at nonce 2414, and the proxy's entry named the Timelock's transaction. Each receipt still
+named the contract its transaction created.
 
 ## Decision
 
@@ -72,13 +81,17 @@ removed deployment step created. The rehearsal on testnet 13579 needs the DAO's 
 - **`setup-mainnet.ts` keeps the quests and the values.** It loses the enforcer's step and the
   manifest.
 - **`write-enforcer-manifest.ts` writes the manifest from the deployment itself.**
-  - It reads the addresses and the deploy block from Foundry's broadcast record of the deploy
-    script.
-  - It then reads the proxy's getters, its ERC-1967 implementation slot, and the Timelock's
-    delay and roles.
+  - It reads the three contracts the deploy script created from Foundry's broadcast record, and
+    takes each one's transaction and block from the receipt that names it as created, not from
+    the hash forge wrote beside its entry.
+  - It then reads the proxy's getters, `SUBDOMAIN_OF_ID` among them, its ERC-1967 implementation
+    slot, and the Timelock's delay and roles.
   - It stops on any value that differs from the deploy script's: the vault, the
-    DelegationManager, the offsets, a delay of 7 days, and the pauser as the Timelock's only
+    DelegationManager, the offsets, a delay other than the launch's 0 or the raised 7 days (ADRs
+    0132, 0141), an owner other than the pauser (ADR 0133), and the pauser as the Timelock's only
     proposer, canceller and executor.
+  - It records the `is subdomain of` id and the Timelock's creation block, from which
+    `RaiseUpgradeDelay` reads the Timelock's logs (`TIMELOCK_DEPLOYMENT_BLOCK`, ADR 0141).
   - It keeps the manifest's fields the deployment does not set, the publisher and the
     predicates, and records the commit Foundry deployed from (ADR 0118).
 
@@ -88,11 +101,19 @@ removed deployment step created. The rehearsal on testnet 13579 needs the DAO's 
   changes Jérémy's script beyond the enforcer's seam, and the testnet rehearsal would still need
   another way to create the triple.
 - **The addresses copied from the deploy script's log**: ADR 0126 refuses values copied by hand.
+- **Each creation's transaction as forge's entry names it**: with the hashes written crosswise,
+  the manifest's `deployTx` names the Timelock's transaction, and on 1155, where each transaction
+  gets its own block, the Timelock's logs are read from the proxy's later block, so the writer
+  refuses a good deployment.
+- **Refusing a record whose entries and receipts disagree**: it stops the manifest of a good
+  deployment over forge's bookkeeping, and the way out is a hand edit of the record, which ADR
+  0126 refuses.
 
 ## Consequences
 
-- The mainnet deployment runs `setup-mainnet.ts`, `setup-enforcer-graph.ts`, the Foundry script,
-  then `write-enforcer-manifest.ts`. The testnet rehearsal skips the first.
+- The mainnet deployment runs `setup-enforcer-graph.ts`, the Foundry script, then
+  `write-enforcer-manifest.ts`; `setup-mainnet.ts` ran on 2026-12-15. There is no testnet
+  rehearsal (ADR 0139).
 - The scripts sign with OWS in a third copy of the sign, check and send code, beside
   `setup-mainnet.ts` and `seed-testnet.ts`. One module for every script goes to FUTURE.md.
 - The three scripts pin through `pin.intuition.systems`, run with
@@ -104,3 +125,7 @@ removed deployment step created. The rehearsal on testnet 13579 needs the DAO's 
   receives them before the batch (ADR 0138).
 - A quest an admin schedules after the run needs its claim before delegated votes on it count:
   the app creates it when the admin schedules (ADR 0134).
+- The manifest's `deployTx` and `deployBlock` are the proxy's creation as its receipt records it,
+  which differs from forge's entry whenever forge writes the hashes crosswise.
+- The raise reads its `TIMELOCK_DEPLOYMENT_BLOCK` from the manifest's `timelockBlock`, since the
+  broadcast record stays in an ignored folder of the checkout that deployed.
