@@ -2,33 +2,61 @@
 pragma solidity >=0.8.23 <0.9.0;
 
 import {Script, console2} from "forge-std/Script.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 
-/// @notice Deploys `QuestVoteEnforcer` (spec ADRs 0005, 0008). Every key, address and atom id
-///         comes from the environment (`contracts/.env.example`); a missing variable stops the
-///         script before anything is broadcast. The four atoms must already exist on the vault: no
-///         id is invented here. The delegation window offsets are 3 days and 1 day on every chain
-///         (spec ADR 0008), so they are constants, not inputs.
+/// @notice Deploys `QuestVoteEnforcer` behind its proxy and its Timelock (spec ADRs 0005, 0008,
+///         0110, 0119), in three transactions: the implementation; a `TimelockController` with a
+///         7-day delay, whose only proposer, canceller and executor is the DAO's Safe and which
+///         administers itself; then the ERC-1967 proxy, whose deployment runs `initialize`, so
+///         nobody can initialize it first. The Safe is also the pauser. Every key, address and term
+///         id comes from the environment (`contracts/.env.example`); a missing variable or a failed
+///         guard stops the script before anything is broadcast, since forge simulates every
+///         transaction first. The five terms must already exist on the vault: no id is invented
+///         here. The offsets (spec ADR 0008) and the delay (spec ADR 0110) are the same on every
+///         chain, so they are constants, not inputs.
 contract DeployQuestVoteEnforcer is Script {
+    /// @notice The contracts one deployment creates.
+    /// @param enforcer The proxy, typed as the enforcer: the address every delegation names.
+    /// @param implementation The implementation the proxy points to.
+    /// @param timelock The only account that may upgrade the proxy.
+    struct Deployment {
+        QuestVoteEnforcer enforcer;
+        QuestVoteEnforcer implementation;
+        TimelockController timelock;
+    }
+
     /// @notice The RPC's chain is not `EXPECTED_CHAIN_ID`.
     error WrongChain(uint256 expected, uint256 actual);
-    /// @notice `MULTIVAULT_ADDRESS` holds no code on this chain.
+    /// @notice `MULTIVAULT_ADDRESS`, or `SAFE_ADDRESS` on mainnet, holds no code on this chain.
     error NoCodeAt(address account);
     /// @notice A deployment term id is not a created atom on the vault.
     error NotAnAtom(string name, bytes32 termId);
+    /// @notice A deployment term id is not a created triple on the vault (an atom, a counter-triple
+    ///         or an unknown id).
+    error NotATriple(string name, bytes32 termId);
+
     /// @notice `DELEGATE_OPENS` on every chain (spec ADR 0008).
     uint64 public constant DELEGATE_OPENS = 3 days;
     /// @notice `DELEGATE_CLOSES` on every chain (spec ADR 0008).
     uint64 public constant DELEGATE_CLOSES = 1 days;
+    /// @notice The Timelock's delay on every chain (spec ADR 0110).
+    uint256 public constant UPGRADE_DELAY = 7 days;
+    /// @notice Intuition mainnet, where the Safe must be a deployed contract (spec ADR 0119).
+    uint256 public constant MAINNET_CHAIN_ID = 1155;
+    /// @dev `getVaultType` of a triple, as opposed to an atom (0) or a counter-triple (2).
+    uint8 private constant VAULT_TYPE_TRIPLE = 1;
 
-    /// @notice Reads the environment and deploys `QuestVoteEnforcer` with it.
-    /// @return enforcer The deployed enforcer.
-    function run() external returns (QuestVoteEnforcer enforcer) {
+    /// @notice Reads the environment and deploys the implementation, the Timelock and the proxy.
+    /// @return deployment The contracts deployed.
+    function run() external returns (Deployment memory deployment) {
         // vm.env* reverts when a variable is unset: the loud failure security.md asks for.
         QuestVoteEnforcer.Config memory config = QuestVoteEnforcer.Config({
             multiVault: IMultiVault(vm.envAddress("MULTIVAULT_ADDRESS")),
+            daoId: vm.envBytes32("DAO_TERM_ID"),
             collectionId: vm.envBytes32("COLLECTION_TERM_ID"),
             bestOfId: vm.envBytes32("BEST_OF_TERM_ID"),
             startsOnId: vm.envBytes32("STARTS_ON_TERM_ID"),
@@ -36,29 +64,34 @@ contract DeployQuestVoteEnforcer is Script {
             delegateOpens: DELEGATE_OPENS,
             delegateCloses: DELEGATE_CLOSES
         });
-        enforcer = deploy(
+        deployment = deploy(
             vm.envUint("DEPLOYER_PRIVATE_KEY"),
             vm.envUint("EXPECTED_CHAIN_ID"),
             config,
             vm.envAddress("ENFORCER_OWNER_ADDRESS"),
+            vm.envAddress("SAFE_ADDRESS"),
             vm.envAddress("QUEST_ADMIN_ADDRESSES", ",")
         );
     }
 
-    /// @notice Checks the parameters against the chain, then deploys `QuestVoteEnforcer`.
-    /// @param deployerKey The deploying account's private key.
+    /// @notice Checks the parameters against the chain, then deploys the implementation, the
+    ///         Timelock and the initialized proxy.
+    /// @param deployerKey The deploying account's private key; the account holds no role afterwards.
     /// @param expectedChainId The chain the deployment must land on (13579 or 1155).
-    /// @param config The enforcer's deployment parameters (`run` sets the offsets to the constants).
-    /// @param owner The account that keeps the admin list (the co-founder's wallet).
+    /// @param config The enforcer's settings (`run` sets the offsets to the constants).
+    /// @param owner The account that keeps the admin list (the co-founder's wallet, spec ADR 0005).
+    /// @param safe The DAO's Safe: the Timelock's proposer, canceller and executor, and the pauser.
+    ///        On testnet, which has no Safe, a test wallet (spec ADR 0110).
     /// @param admins The quest admin wallets listed from the start.
-    /// @return enforcer The deployed enforcer.
+    /// @return deployment The contracts deployed.
     function deploy(
         uint256 deployerKey,
         uint256 expectedChainId,
         QuestVoteEnforcer.Config memory config,
         address owner,
+        address safe,
         address[] memory admins
-    ) public returns (QuestVoteEnforcer enforcer) {
+    ) public returns (Deployment memory deployment) {
         if (block.chainid != expectedChainId) revert WrongChain(expectedChainId, block.chainid);
         IMultiVault vault = config.multiVault;
         if (address(vault).code.length == 0) revert NoCodeAt(address(vault));
@@ -67,13 +100,35 @@ contract DeployQuestVoteEnforcer is Script {
         if (!vault.isAtom(config.bestOfId)) revert NotAnAtom("BEST_OF_TERM_ID", config.bestOfId);
         if (!vault.isAtom(config.startsOnId)) revert NotAnAtom("STARTS_ON_TERM_ID", config.startsOnId);
         if (!vault.isAtom(config.endsOnId)) revert NotAnAtom("ENDS_ON_TERM_ID", config.endsOnId);
+        // `getVaultType` reverts on an unknown id, so it is read only once the term exists.
+        if (!vault.isTermCreated(config.daoId) || vault.getVaultType(config.daoId) != VAULT_TYPE_TRIPLE) {
+            revert NotATriple("DAO_TERM_ID", config.daoId);
+        }
+        // A typo or a wallet in place of the Safe would hand the upgrades and the pause to whoever
+        // holds that address.
+        if (block.chainid == MAINNET_CHAIN_ID && safe.code.length == 0) revert NoCodeAt(safe);
 
+        address[] memory safes = new address[](1);
+        safes[0] = safe;
         vm.startBroadcast(deployerKey);
-        enforcer = new QuestVoteEnforcer(config, owner, admins);
+        deployment.implementation = new QuestVoteEnforcer();
+        // No admin: the Timelock alone grants roles and changes its delay, through its own delay.
+        deployment.timelock = new TimelockController(UPGRADE_DELAY, safes, safes, address(0));
+        bytes memory initData =
+            abi.encodeCall(QuestVoteEnforcer.initialize, (config, owner, address(deployment.timelock), safe, admins));
+        deployment.enforcer =
+            QuestVoteEnforcer(address(new ERC1967Proxy(address(deployment.implementation), initData)));
         vm.stopBroadcast();
 
         console2.log("chain id", block.chainid);
-        console2.log("QuestVoteEnforcer", address(enforcer));
+        console2.log("QuestVoteEnforcer (proxy)", address(deployment.enforcer));
+        console2.log("implementation", address(deployment.implementation));
+        console2.log("TimelockController", address(deployment.timelock));
+        console2.log("upgrade delay (s)", UPGRADE_DELAY);
+        console2.log("Safe (proposer, canceller, executor)", safe);
+        console2.log("pauser", deployment.enforcer.pauser());
+        console2.log("DAO id");
+        console2.logBytes32(deployment.enforcer.DAO_ID());
         console2.log("MultiVault", address(vault));
         console2.log("owner", owner);
         for (uint256 i; i < admins.length; ++i) {

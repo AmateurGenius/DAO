@@ -8,6 +8,7 @@ import {ModeLib} from "@erc7579/lib/ModeLib.sol";
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 import {MockMultiVault} from "./mocks/MockMultiVault.sol";
+import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 
 /// @notice Drives random owner and delegated executions through three delegations of one wallet
 ///         on two quests, random clock moves, admin listing changes and cap choices, each hook run
@@ -164,7 +165,8 @@ contract QuestVoteEnforcerHandler is Test {
     }
 }
 
-/// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005).
+/// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005), on
+///         the proxy as deployed (spec ADR 0110).
 contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -176,6 +178,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     function setUp() public {
         MockMultiVault vault = new MockMultiVault();
         bytes32 bestOf = keccak256("best of");
+        bytes32 dao = keccak256("(DAO, of, intuition.box)");
         bytes32 collection = keccak256("Intuition.box Quest");
         bytes32 startsOn = keccak256("starts_on");
         bytes32 endsOn = keccak256("ends_on");
@@ -183,9 +186,13 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         address admin = makeAddr("questAdmin");
         address[] memory admins = new address[](1);
         admins[0] = admin;
-        QuestVoteEnforcer enforcer = new QuestVoteEnforcer(
+        vault.setTermCreated(dao, true);
+        vault.setTermCreated(collection, true);
+        QuestVoteEnforcer enforcer = EnforcerProxy.deploy(
+            new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: IMultiVault(address(vault)),
+                daoId: dao,
                 collectionId: collection,
                 bestOfId: bestOf,
                 startsOnId: startsOn,
@@ -194,6 +201,8 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
                 delegateCloses: CLOSES
             }),
             enforcerOwner,
+            makeAddr("timelock"),
+            makeAddr("pauser"),
             admins
         );
 

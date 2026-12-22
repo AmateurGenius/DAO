@@ -12,21 +12,32 @@ import {
     EXECTYPE_TRY,
     MODE_DEFAULT
 } from "@erc7579/lib/ModeLib.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 import {MockMultiVault} from "./mocks/MockMultiVault.sol";
+import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 
-/// @notice Unit suite for `QuestVoteEnforcer` against `MockMultiVault`. The test drives the hook
-///         as the DelegationManager does (`msg.sender` = the manager, `_delegationHash` = the
-///         link's hash); chain-level behaviour (relays, revocation, expiry, the vault itself) is
-///         in the fork suite. Spec: `spec/plan/quest-delegation.md`, ADRs 0002, 0004, 0005, 0008.
+/// @notice Unit suite for `QuestVoteEnforcer` against `MockMultiVault`, driven through its ERC-1967
+///         proxy (ADR 0110). The test drives the hook as the DelegationManager does
+///         (`msg.sender` = the manager, `_delegationHash` = the link's hash); chain-level behaviour
+///         (relays, revocation, expiry, the vault itself) is in the fork suite. Spec:
+///         `spec/plan/quest-delegation.md`, ADRs 0002, 0004, 0005, 0008, 0110.
 contract QuestVoteEnforcerTest is Test {
     MockMultiVault internal vault;
+    QuestVoteEnforcer internal implementation;
     QuestVoteEnforcer internal enforcer;
 
+    /// The only account that may upgrade, and the pauser (the DAO's Safe), ADR 0110.
+    address internal timelock = makeAddr("timelock");
+    address internal pauser = makeAddr("pauser");
     address internal enforcerOwner = makeAddr("enforcerOwner");
     address internal admin = makeAddr("questAdmin");
     address internal otherAdmin = makeAddr("otherQuestAdmin");
@@ -52,6 +63,8 @@ contract QuestVoteEnforcerTest is Test {
     bytes32 internal constant OTHER_HASH = keccak256("other delegation hash");
 
     bytes32 internal bestOf = keccak256("best of");
+    /// The DAO level, the triple `(DAO, of, intuition.box)` (ADR 0112); the mock treats it as opaque.
+    bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
     bytes32 internal startsOn = keccak256("starts_on");
     bytes32 internal endsOn = keccak256("ends_on");
@@ -70,7 +83,11 @@ contract QuestVoteEnforcerTest is Test {
 
     function setUp() public {
         vault = new MockMultiVault();
-        enforcer = new QuestVoteEnforcer(_config(), enforcerOwner, _admins1(admin));
+        // `initialize` requires the DAO and the collection to be created terms.
+        vault.setTermCreated(dao, true);
+        vault.setTermCreated(collection, true);
+        implementation = new QuestVoteEnforcer();
+        enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
 
         // `quest` and `otherQuest` are in the collection; `outsideQuest` is not. `quest` is also in `topic`.
         vault.setTermCreated(vault.calculateTripleId(quest, bestOf, collection), true);
@@ -91,6 +108,7 @@ contract QuestVoteEnforcerTest is Test {
     function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: IMultiVault(address(vault)),
+            daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
             startsOnId: startsOn,
@@ -98,6 +116,23 @@ contract QuestVoteEnforcerTest is Test {
             delegateOpens: OPENS,
             delegateCloses: CLOSES
         });
+    }
+
+    /// A proxy to `implementation`, initialized as production does (ADR 0110).
+    function _proxy(QuestVoteEnforcer.Config memory c, address owner_, address[] memory admins)
+        internal
+        returns (QuestVoteEnforcer)
+    {
+        return EnforcerProxy.deploy(implementation, c, owner_, timelock, pauser, admins);
+    }
+
+    /// The `initialize` calldata, for the tests that expect the proxy's deployment to revert.
+    function _initData(QuestVoteEnforcer.Config memory c, address owner_, address[] memory admins)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return EnforcerProxy.initData(c, owner_, timelock, pauser, admins);
     }
 
     function _admins1(address a) internal pure returns (address[] memory list) {
@@ -269,10 +304,17 @@ contract QuestVoteEnforcerTest is Test {
         vault.getVaultType(unknown);
     }
 
-    ////////////////////////////// Constructor //////////////////////////////
+    ////////////////////////////// Initialize (ADR 0110) //////////////////////////////
 
-    function test_Constructor_SetsImmutablesOwnerAndAdmins() public view {
+    /// Expects the proxy's deployment with `data` to revert with `reason`.
+    function _expectDeployRevert(bytes memory data, bytes memory reason) internal {
+        vm.expectRevert(reason);
+        new ERC1967Proxy(address(implementation), data);
+    }
+
+    function test_Initialize_SetsTheSettingsTheRolesAndTheAdmins() public view {
         assertEq(address(enforcer.MULTI_VAULT()), address(vault));
+        assertEq(enforcer.DAO_ID(), dao);
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
         assertEq(enforcer.STARTS_ON_ID(), startsOn);
@@ -280,88 +322,356 @@ contract QuestVoteEnforcerTest is Test {
         assertEq(enforcer.DELEGATE_OPENS(), OPENS);
         assertEq(enforcer.DELEGATE_CLOSES(), CLOSES);
         assertEq(enforcer.owner(), enforcerOwner);
+        assertEq(enforcer.timelock(), timelock);
+        assertEq(enforcer.pauser(), pauser);
+        assertFalse(enforcer.paused());
         assertTrue(enforcer.isAdmin(admin));
         assertFalse(enforcer.isAdmin(otherAdmin));
     }
 
-    function test_Constructor_EmitsAdminSetForEachInitialAdmin() public {
+    /// The proxy holds the state; the implementation behind it holds none.
+    function test_Initialize_LeavesTheImplementationEmpty() public view {
+        assertEq(address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT)))), address(implementation));
+        assertEq(address(implementation.MULTI_VAULT()), address(0));
+        assertEq(implementation.DAO_ID(), bytes32(0));
+        assertEq(implementation.owner(), address(0));
+        assertEq(implementation.timelock(), address(0));
+        assertEq(implementation.pauser(), address(0));
+        assertFalse(implementation.isAdmin(admin));
+    }
+
+    /// The settings are emitted once, then each initial admin is listed.
+    function test_Initialize_EmitsTheSettingsThenEachInitialAdmin() public {
         address[] memory list = new address[](2);
         list[0] = admin;
         list[1] = otherAdmin;
+        bytes memory data = _initData(_config(), enforcerOwner, list);
+        vm.expectEmit(true, true, true, true);
+        emit QuestVoteEnforcer.SettingsInitialized(_config(), timelock, pauser);
         vm.expectEmit(true, true, true, true);
         emit QuestVoteEnforcer.AdminSet(admin, true);
         vm.expectEmit(true, true, true, true);
         emit QuestVoteEnforcer.AdminSet(otherAdmin, true);
-        QuestVoteEnforcer e = new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        QuestVoteEnforcer e = QuestVoteEnforcer(address(new ERC1967Proxy(address(implementation), data)));
         assertTrue(e.isAdmin(otherAdmin));
     }
 
-    function test_Constructor_AcceptsNoInitialAdmin() public {
-        QuestVoteEnforcer e = new QuestVoteEnforcer(_config(), enforcerOwner, new address[](0));
+    function test_Initialize_AcceptsNoInitialAdmin() public {
+        QuestVoteEnforcer e = _proxy(_config(), enforcerOwner, new address[](0));
         assertFalse(e.isAdmin(admin));
     }
 
-    function test_RevertWhen_ConstructorVaultIsZero() public {
+    /// The offsets are not range-checked (ADR 0008: the deploy script fixes them): any pair is kept.
+    function testFuzz_Initialize_KeepsAnyOffsets(uint64 opens, uint64 closes) public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegateOpens = opens;
+        c.delegateCloses = closes;
+        QuestVoteEnforcer e = _proxy(c, enforcerOwner, _admins1(admin));
+        assertEq(e.DELEGATE_OPENS(), opens);
+        assertEq(e.DELEGATE_CLOSES(), closes);
+    }
+
+    function test_RevertWhen_InitializeRunsTwiceOnTheProxy() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory list = _admins1(otherAdmin);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        enforcer.initialize(c, stranger, stranger, stranger, list);
+    }
+
+    function test_RevertWhen_InitializeRunsOnTheImplementation() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory list = _admins1(admin);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        implementation.initialize(c, enforcerOwner, timelock, pauser, list);
+    }
+
+    function test_RevertWhen_InitializeVaultIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.multiVault = IMultiVault(address(0));
-        vm.expectRevert(QuestVoteEnforcer.ZeroAddress.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
     }
 
-    function test_RevertWhen_ConstructorCollectionIsZero() public {
+    function test_RevertWhen_InitializeDaoIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = bytes32(0);
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
+    }
+
+    function test_RevertWhen_InitializeCollectionIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.collectionId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorBestOfIsZero() public {
+    function test_RevertWhen_InitializeBestOfIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.bestOfId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorStartsOnIsZero() public {
+    function test_RevertWhen_InitializeStartsOnIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.startsOnId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorEndsOnIsZero() public {
+    function test_RevertWhen_InitializeEndsOnIsZero() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.endsOnId = bytes32(0);
-        vm.expectRevert(QuestVoteEnforcer.ZeroTermId.selector);
-        new QuestVoteEnforcer(c, enforcerOwner, _admins1(admin));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroTermId.selector));
     }
 
-    function test_RevertWhen_ConstructorOwnerIsZero() public {
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
-        new QuestVoteEnforcer(_config(), address(0), _admins1(admin));
+    function test_RevertWhen_InitializeOwnerIsZero() public {
+        _expectDeployRevert(
+            _initData(_config(), address(0), _admins1(admin)),
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableInvalidOwner.selector, address(0))
+        );
     }
 
-    function test_RevertWhen_ConstructorHasTooManyAdmins() public {
+    function test_RevertWhen_InitializeTimelockIsZero() public {
+        bytes memory data = EnforcerProxy.initData(_config(), enforcerOwner, address(0), pauser, _admins1(admin));
+        _expectDeployRevert(data, abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    function test_RevertWhen_InitializePauserIsZero() public {
+        bytes memory data = EnforcerProxy.initData(_config(), enforcerOwner, timelock, address(0), _admins1(admin));
+        _expectDeployRevert(data, abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    /// The DAO must be a created term (a triple on the real vault, ADR 0112).
+    function test_RevertWhen_InitializeDaoIsNotCreated() public {
+        vault.setTermCreated(dao, false);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, dao)
+        );
+    }
+
+    function test_RevertWhen_InitializeCollectionIsNotCreated() public {
+        vault.setTermCreated(collection, false);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, collection)
+        );
+    }
+
+    function testFuzz_RevertWhen_InitializeDaoIsAnyUncreatedTerm(bytes32 daoId) public {
+        vm.assume(daoId != bytes32(0) && !vault.isTermCreated(daoId));
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = daoId;
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.TermNotCreated.selector, daoId)
+        );
+    }
+
+    function test_RevertWhen_InitializeHasTooManyAdmins() public {
         uint256 max = enforcer.MAX_INITIAL_ADMINS();
         address[] memory list = new address[](max + 1);
         for (uint256 i; i < list.length; ++i) {
-            list[i] = address(uint160(0x1000 + i));
+            list[i] = makeAddr(string.concat("initial admin ", vm.toString(i)));
         }
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.TooManyAdmins.selector, max + 1, max));
-        new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, list),
+            abi.encodeWithSelector(QuestVoteEnforcer.TooManyAdmins.selector, max + 1, max)
+        );
     }
 
-    function test_RevertWhen_ConstructorAdminIsZero() public {
-        vm.expectRevert(QuestVoteEnforcer.ZeroAddress.selector);
-        new QuestVoteEnforcer(_config(), enforcerOwner, _admins1(address(0)));
+    function test_RevertWhen_InitializeAdminIsZero() public {
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, _admins1(address(0))), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector)
+        );
     }
 
-    function test_RevertWhen_ConstructorAdminIsListedTwice() public {
+    function test_RevertWhen_InitializeAdminIsListedTwice() public {
         address[] memory list = new address[](2);
         list[0] = admin;
         list[1] = admin;
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.AdminUnchanged.selector, admin, true));
-        new QuestVoteEnforcer(_config(), enforcerOwner, list);
+        _expectDeployRevert(
+            _initData(_config(), enforcerOwner, list),
+            abi.encodeWithSelector(QuestVoteEnforcer.AdminUnchanged.selector, admin, true)
+        );
+    }
+
+    ////////////////////////////// Upgrades: the Timelock only (ADR 0110) //////////////////////////////
+
+    function _implementationOf(QuestVoteEnforcer proxy) internal view returns (address) {
+        return address(uint160(uint256(vm.load(address(proxy), ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
+
+    function test_Upgrade_ByTheTimelock() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit IERC1967.Upgraded(address(next));
+        vm.prank(timelock);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(next));
+    }
+
+    function testFuzz_RevertWhen_UpgradeByAnyoneButTheTimelock(address caller) public {
+        vm.assume(caller != timelock);
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, caller));
+        vm.prank(caller);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(implementation));
+    }
+
+    /// The owner keeps the admin list, not the code.
+    function test_RevertWhen_TheOwnerUpgrades() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, enforcerOwner));
+        vm.prank(enforcerOwner);
+        enforcer.upgradeToAndCall(address(next), "");
+    }
+
+    /// The Safe pauses, but upgrades only through the Timelock and its delay.
+    function test_RevertWhen_TheSafeUpgradesWithoutTheTimelock() public {
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, pauser));
+        vm.prank(pauser);
+        enforcer.upgradeToAndCall(address(next), "");
+    }
+
+    ////////////////////////////// Pause (ADRs 0110, 0116, 0117) //////////////////////////////
+
+    function _pause() internal {
+        vm.prank(pauser);
+        enforcer.pause();
+    }
+
+    function _unpause() internal {
+        vm.prank(pauser);
+        enforcer.unpause();
+    }
+
+    function test_Pause_ByThePauserEmitsPaused() public {
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit PausableUpgradeable.Paused(pauser);
+        _pause();
+        assertTrue(enforcer.paused());
+    }
+
+    function test_Unpause_ByThePauserEmitsUnpaused() public {
+        _pause();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit PausableUpgradeable.Unpaused(pauser);
+        _unpause();
+        assertFalse(enforcer.paused());
+    }
+
+    function test_RevertWhen_PausedDelegatedVote() public {
+        _toWindow();
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
+    /// The owner's own vote, through the manager link, stops too (ADR 0033).
+    function test_RevertWhen_PausedOwnVote() public {
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hookLink(_managerTerms(collection, CAP), _ownerArgs(quest, entryA), exec, va, dm);
+    }
+
+    /// The wallet redeeming a delegation itself goes through the enforcer, so it stops too.
+    function test_RevertWhen_PausedWalletRedeemsThroughADelegation() public {
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hook(_terms(), _ownerArgs(quest, entryA), exec, wallet);
+    }
+
+    /// While paused, the hook reverts before it reads anything it is given.
+    function testFuzz_RevertWhen_PausedWhateverTheHookCarries(
+        bytes calldata terms,
+        bytes calldata args,
+        bytes32 mode,
+        bytes calldata exec,
+        bytes32 delegationHash,
+        address delegator,
+        address redeemer
+    ) public {
+        _pause();
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        vm.prank(manager);
+        enforcer.beforeHook(terms, args, ModeCode.wrap(mode), exec, delegationHash, delegator, redeemer);
+    }
+
+    function test_Unpause_LetsVotesThroughAgain() public {
+        _toWindow();
+        _pause();
+        _unpause();
+        _delegateVote();
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// A pause changes no rule: a delegation used before it is still used after it.
+    function test_Pause_KeepsTheUseFlags() public {
+        _toWindow();
+        _delegateVote();
+        _pause();
+        _unpause();
+        bytes memory exec = _deposit(wallet, tripleB, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(_terms(), _args(quest, entryB), exec, delegate);
+    }
+
+    function testFuzz_RevertWhen_PauseByAnyoneButThePauser(address caller) public {
+        vm.assume(caller != pauser);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, caller));
+        vm.prank(caller);
+        enforcer.pause();
+    }
+
+    function testFuzz_RevertWhen_UnpauseByAnyoneButThePauser(address caller) public {
+        vm.assume(caller != pauser);
+        _pause();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, caller));
+        vm.prank(caller);
+        enforcer.unpause();
+    }
+
+    /// Neither the owner nor the Timelock pauses: the pauser alone (ADR 0110).
+    function test_RevertWhen_TheOwnerOrTheTimelockPauses() public {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, enforcerOwner));
+        vm.prank(enforcerOwner);
+        enforcer.pause();
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotThePauser.selector, timelock));
+        vm.prank(timelock);
+        enforcer.pause();
+    }
+
+    function test_RevertWhen_PauseWhilePaused() public {
+        _pause();
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        vm.prank(pauser);
+        enforcer.pause();
+    }
+
+    function test_RevertWhen_UnpauseWhileNotPaused() public {
+        vm.expectRevert(PausableUpgradeable.ExpectedPause.selector);
+        vm.prank(pauser);
+        enforcer.unpause();
+    }
+
+    /// The pause stops votes only (ADR 0117): the owner still keeps the admin list.
+    function test_SetAdmin_WorksWhilePaused() public {
+        _pause();
+        vm.prank(enforcerOwner);
+        enforcer.setAdmin(otherAdmin, true);
+        assertTrue(enforcer.isAdmin(otherAdmin));
+    }
+
+    /// The pause stops votes only (ADR 0117): the Timelock can still upgrade, and the pause holds.
+    function test_Upgrade_WorksWhilePausedAndThePauseHolds() public {
+        _pause();
+        QuestVoteEnforcer next = new QuestVoteEnforcer();
+        vm.prank(timelock);
+        enforcer.upgradeToAndCall(address(next), "");
+        assertEq(_implementationOf(enforcer), address(next));
+        assertTrue(enforcer.paused());
     }
 
     ////////////////////////////// Admin list (ADRs 0005, 0008) //////////////////////////////
@@ -383,7 +693,7 @@ contract QuestVoteEnforcerTest is Test {
     }
 
     function test_RevertWhen_SetAdminByNonOwner() public {
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, admin));
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, admin));
         vm.prank(admin);
         enforcer.setAdmin(otherAdmin, true);
     }

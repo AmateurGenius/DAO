@@ -2,14 +2,18 @@
 pragma solidity >=0.8.23 <0.9.0;
 
 import {Test} from "forge-std/Test.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 
 import {DeployQuestVoteEnforcer} from "../../script/DeployQuestVoteEnforcer.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 
-/// @notice The deploy script's guards on a fork of 13579 (nothing is broadcast: inside a test,
-///         `vm.startBroadcast` only records). Runs only when `INTUITION_TESTNET_RPC` is set, like
-///         the fork suite. Ids are the testnet values of spec ADR 0008; offsets are 3 days / 1 day.
+/// @notice The deploy script's guards and roles on a fork of 13579 (nothing is broadcast: inside a
+///         test, `vm.startBroadcast` only records). Runs only when `INTUITION_TESTNET_RPC` is set,
+///         like the fork suite. Ids are the testnet values of spec ADR 0008; testnet has no DAO
+///         triple, so setUp creates one on the fork. Offsets are 3 days / 1 day, the delay 7 days.
 contract DeployQuestVoteEnforcerForkTest is Test {
     IMultiVault internal constant VAULT = IMultiVault(0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91);
     bytes32 internal constant COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
@@ -21,7 +25,10 @@ contract DeployQuestVoteEnforcerForkTest is Test {
 
     DeployQuestVoteEnforcer internal script;
     uint256 internal key;
+    address internal deployer;
+    bytes32 internal dao;
     address internal coFounder = makeAddr("coFounder");
+    address internal safe = makeAddr("safe");
     address internal admin1 = makeAddr("questAdmin1");
     address internal admin2 = makeAddr("questAdmin2");
 
@@ -35,12 +42,51 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         if (forkBlock == 0) vm.createSelectFork(rpc);
         else vm.createSelectFork(rpc, forkBlock);
         script = new DeployQuestVoteEnforcer();
-        (, key) = makeAddrAndKey("deployer");
+        (deployer, key) = makeAddrAndKey("deployer");
+
+        // Fork state only: a `(DAO, of, intuition.box)` triple of fixture atoms.
+        address fixtures = makeAddr("fixtureCreator");
+        vm.deal(fixtures, 10 ether);
+        dao = _triple(
+            fixtures,
+            _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: DAO"),
+            _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: of"),
+            _atom(fixtures, "deploy-quest-vote-enforcer-fork-fixture: intuition.box")
+        );
     }
 
-    function _config() internal pure returns (QuestVoteEnforcer.Config memory) {
+    function _atom(address creator, string memory data) internal returns (bytes32 id) {
+        id = VAULT.calculateAtomId(bytes(data));
+        if (VAULT.isTermCreated(id)) return id;
+        uint256 cost = VAULT.getAtomCost();
+        bytes[] memory datas = new bytes[](1);
+        datas[0] = bytes(data);
+        uint256[] memory assets = new uint256[](1);
+        assets[0] = cost;
+        vm.prank(creator);
+        VAULT.createAtoms{value: cost}(datas, assets);
+    }
+
+    function _triple(address creator, bytes32 s, bytes32 p, bytes32 o) internal returns (bytes32 id) {
+        id = VAULT.calculateTripleId(s, p, o);
+        if (VAULT.isTermCreated(id)) return id;
+        uint256 cost = VAULT.getTripleCost();
+        bytes32[] memory ss = new bytes32[](1);
+        bytes32[] memory ps = new bytes32[](1);
+        bytes32[] memory os = new bytes32[](1);
+        uint256[] memory assets = new uint256[](1);
+        ss[0] = s;
+        ps[0] = p;
+        os[0] = o;
+        assets[0] = cost;
+        vm.prank(creator);
+        VAULT.createTriples{value: cost}(ss, ps, os, assets);
+    }
+
+    function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: VAULT,
+            daoId: dao,
             collectionId: COLLECTION,
             bestOfId: BEST_OF,
             startsOnId: STARTS_ON,
@@ -56,9 +102,15 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         list[1] = admin2;
     }
 
+    function _implementationOf(address proxy) internal view returns (address) {
+        return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
+
     function test_Deploy_SetsEveryParameter() public {
-        QuestVoteEnforcer e = script.deploy(key, 13579, _config(), coFounder, _admins());
+        DeployQuestVoteEnforcer.Deployment memory d = script.deploy(key, 13579, _config(), coFounder, safe, _admins());
+        QuestVoteEnforcer e = d.enforcer;
         assertEq(address(e.MULTI_VAULT()), address(VAULT));
+        assertEq(e.DAO_ID(), dao);
         assertEq(e.COLLECTION_ID(), COLLECTION);
         assertEq(e.BEST_OF_ID(), BEST_OF);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
@@ -66,7 +118,39 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(e.DELEGATE_OPENS(), OPENS);
         assertEq(e.DELEGATE_CLOSES(), CLOSES);
         assertEq(e.owner(), coFounder);
+        assertEq(e.timelock(), address(d.timelock));
+        assertEq(e.pauser(), safe);
+        assertFalse(e.paused());
         assertTrue(e.isAdmin(admin1) && e.isAdmin(admin2));
+        assertEq(_implementationOf(address(e)), address(d.implementation), "proxy points elsewhere");
+    }
+
+    /// The implementation holds no state and can never be initialized (spec ADR 0110).
+    function test_Deploy_LeavesTheImplementationUninitializable() public {
+        DeployQuestVoteEnforcer.Deployment memory d = script.deploy(key, 13579, _config(), coFounder, safe, _admins());
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        assertEq(d.implementation.owner(), address(0));
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        d.implementation.initialize(c, coFounder, address(d.timelock), safe, a);
+    }
+
+    /// 7 days; the Safe proposes, cancels and executes; nobody but the Timelock administers it,
+    /// and the deploying key keeps no role (spec ADRs 0110, 0119).
+    function test_Deploy_TheTimelockWaitsSevenDaysAndOnlyTheSafeDrivesIt() public {
+        TimelockController t = script.deploy(key, 13579, _config(), coFounder, safe, _admins()).timelock;
+        assertEq(t.getMinDelay(), 7 days);
+        assertTrue(t.hasRole(t.PROPOSER_ROLE(), safe));
+        assertTrue(t.hasRole(t.CANCELLER_ROLE(), safe));
+        assertTrue(t.hasRole(t.EXECUTOR_ROLE(), safe));
+        assertTrue(t.hasRole(t.DEFAULT_ADMIN_ROLE(), address(t)));
+        assertFalse(t.hasRole(t.DEFAULT_ADMIN_ROLE(), safe));
+        assertFalse(t.hasRole(t.EXECUTOR_ROLE(), address(0)), "anyone may execute");
+        bytes32[4] memory roles = [t.DEFAULT_ADMIN_ROLE(), t.PROPOSER_ROLE(), t.CANCELLER_ROLE(), t.EXECUTOR_ROLE()];
+        for (uint256 i; i < roles.length; ++i) {
+            assertFalse(t.hasRole(roles[i], deployer), "the deployer kept a role");
+            assertFalse(t.hasRole(roles[i], coFounder), "the owner holds a role");
+        }
     }
 
     /// `run` reads every value from the environment (the only test here that sets variables).
@@ -74,17 +158,23 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.setEnv("DEPLOYER_PRIVATE_KEY", vm.toString(key));
         vm.setEnv("EXPECTED_CHAIN_ID", "13579");
         vm.setEnv("MULTIVAULT_ADDRESS", vm.toString(address(VAULT)));
+        vm.setEnv("DAO_TERM_ID", vm.toString(dao));
         vm.setEnv("COLLECTION_TERM_ID", vm.toString(COLLECTION));
         vm.setEnv("BEST_OF_TERM_ID", vm.toString(BEST_OF));
         vm.setEnv("STARTS_ON_TERM_ID", vm.toString(STARTS_ON));
         vm.setEnv("ENDS_ON_TERM_ID", vm.toString(ENDS_ON));
         vm.setEnv("ENFORCER_OWNER_ADDRESS", vm.toString(coFounder));
+        vm.setEnv("SAFE_ADDRESS", vm.toString(safe));
         vm.setEnv("QUEST_ADMIN_ADDRESSES", string.concat(vm.toString(admin1), ",", vm.toString(admin2)));
-        QuestVoteEnforcer e = script.run();
+        DeployQuestVoteEnforcer.Deployment memory d = script.run();
+        QuestVoteEnforcer e = d.enforcer;
         assertEq(e.DELEGATE_OPENS(), OPENS);
         assertEq(e.DELEGATE_CLOSES(), CLOSES);
+        assertEq(e.DAO_ID(), dao);
         assertEq(e.STARTS_ON_ID(), STARTS_ON);
         assertEq(e.owner(), coFounder);
+        assertEq(e.pauser(), safe);
+        assertTrue(d.timelock.hasRole(d.timelock.PROPOSER_ROLE(), safe));
         assertTrue(e.isAdmin(admin1) && e.isAdmin(admin2));
     }
 
@@ -92,7 +182,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         QuestVoteEnforcer.Config memory c = _config();
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.WrongChain.selector, 1155, 13579));
-        script.deploy(key, 1155, c, coFounder, a);
+        script.deploy(key, 1155, c, coFounder, safe, a);
     }
 
     /// `run` uses the script's constants: 3 days and 1 day on every chain.
@@ -101,12 +191,17 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(script.DELEGATE_CLOSES(), 1 days);
     }
 
+    /// The upgrade delay is 7 days on every chain (spec ADR 0110).
+    function test_Script_UpgradeDelayIsSevenDays() public view {
+        assertEq(script.UPGRADE_DELAY(), 7 days);
+    }
+
     function test_RevertWhen_VaultHasNoCode() public {
         QuestVoteEnforcer.Config memory c = _config();
         c.multiVault = IMultiVault(makeAddr("noCode"));
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NoCodeAt.selector, address(c.multiVault)));
-        script.deploy(key, 13579, c, coFounder, a);
+        script.deploy(key, 13579, c, coFounder, safe, a);
     }
 
     function test_RevertWhen_CollectionIsNotAnAtom() public {
@@ -116,7 +211,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.expectRevert(
             abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "COLLECTION_TERM_ID", c.collectionId)
         );
-        script.deploy(key, 13579, c, coFounder, a);
+        script.deploy(key, 13579, c, coFounder, safe, a);
     }
 
     function test_RevertWhen_BestOfIsNotAnAtom() public {
@@ -124,7 +219,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         c.bestOfId = keccak256("not an atom");
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "BEST_OF_TERM_ID", c.bestOfId));
-        script.deploy(key, 13579, c, coFounder, a);
+        script.deploy(key, 13579, c, coFounder, safe, a);
     }
 
     /// A triple id (here the `starts_on` triple of an existing quest) is not an atom.
@@ -135,7 +230,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.expectRevert(
             abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "STARTS_ON_TERM_ID", c.startsOnId)
         );
-        script.deploy(key, 13579, c, coFounder, a);
+        script.deploy(key, 13579, c, coFounder, safe, a);
     }
 
     function test_RevertWhen_EndsOnIsNotAnAtom() public {
@@ -143,6 +238,51 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         c.endsOnId = keccak256("not an atom");
         address[] memory a = _admins();
         vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotAnAtom.selector, "ENDS_ON_TERM_ID", c.endsOnId));
-        script.deploy(key, 13579, c, coFounder, a);
+        script.deploy(key, 13579, c, coFounder, safe, a);
+    }
+
+    function test_RevertWhen_DaoIsNotCreated() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = keccak256("not a term");
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotATriple.selector, "DAO_TERM_ID", c.daoId));
+        script.deploy(key, 13579, c, coFounder, safe, a);
+    }
+
+    /// The DAO level is a triple (spec ADR 0112): an atom, even a created one, is refused.
+    function test_RevertWhen_DaoIsAnAtom() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = COLLECTION;
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotATriple.selector, "DAO_TERM_ID", c.daoId));
+        script.deploy(key, 13579, c, coFounder, safe, a);
+    }
+
+    /// The counter-triple of the DAO, a created term of type 2, is refused.
+    function test_RevertWhen_DaoIsACounterTriple() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.daoId = VAULT.getCounterIdFromTripleId(dao);
+        assertTrue(VAULT.isTermCreated(c.daoId), "the counter-triple is not created");
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotATriple.selector, "DAO_TERM_ID", c.daoId));
+        script.deploy(key, 13579, c, coFounder, safe, a);
+    }
+
+    /// On mainnet the Safe must be a contract: a wallet or a typo would take the upgrades and the
+    /// pause (spec ADR 0119).
+    function test_RevertWhen_TheSafeHasNoCodeOnMainnet() public {
+        vm.chainId(1155);
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NoCodeAt.selector, safe));
+        script.deploy(key, 1155, c, coFounder, safe, a);
+    }
+
+    function test_Deploy_OnMainnetWithASafeThatHasCode() public {
+        vm.chainId(1155);
+        vm.etch(safe, hex"00");
+        DeployQuestVoteEnforcer.Deployment memory d = script.deploy(key, 1155, _config(), coFounder, safe, _admins());
+        assertEq(d.enforcer.pauser(), safe);
+        assertTrue(d.timelock.hasRole(d.timelock.EXECUTOR_ROLE(), safe));
     }
 }

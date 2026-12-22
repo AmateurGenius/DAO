@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {ModeLib, ModeCode} from "@erc7579/lib/ModeLib.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {IEntryPoint} from "@account-abstraction/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/interfaces/PackedUserOperation.sol";
 
@@ -15,6 +16,7 @@ import {DeleGatorCore} from "@delegation-framework/DeleGatorCore.sol";
 
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
+import {EnforcerProxy} from "../utils/EnforcerProxy.sol";
 
 /// @notice Minimal view of the framework's TimestampEnforcer, to check the deployed contract.
 interface ITimestampEnforcer {
@@ -23,8 +25,8 @@ interface ITimestampEnforcer {
 
 /// @notice Fork suite on Intuition testnet 13579: the real MultiVault 0x2Ece, the real
 ///         DelegationManager v1.3.0, HybridDeleGator voting accounts and the standard
-///         TimestampEnforcer, every Quest delegation carrying `QuestVoteEnforcer` (spec ADRs 0003,
-///         0004, 0005, 0008). Runs only when `INTUITION_TESTNET_RPC` is set, against a local
+///         TimestampEnforcer, every Quest delegation carrying `QuestVoteEnforcer` behind its proxy
+///         and a 7-day `TimelockController` (spec ADRs 0003, 0004, 0005, 0008, 0110). Runs only when `INTUITION_TESTNET_RPC` is set, against a local
 ///         `anvil --fork-url https://testnet.rpc.intuition.systems/http`; skipped otherwise.
 ///         Nothing is broadcast: the state lives in Foundry's fork of the anvil node.
 contract QuestVoteEnforcerForkTest is Test {
@@ -51,6 +53,8 @@ contract QuestVoteEnforcerForkTest is Test {
     bytes32 internal constant ENDS_ON = 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6;
     string internal constant ENDS_ON_DATA = "ipfs://bafkreid6m2lliwie655g756ea67r4jmslg3wdjuvrwftvdwgjgb6y2yiny";
 
+    // The Timelock's delay on every chain (spec ADR 0110).
+    uint256 internal constant UPGRADE_DELAY = 7 days;
     // The offsets of every chain (spec ADR 0008).
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -61,11 +65,14 @@ contract QuestVoteEnforcerForkTest is Test {
     uint256 internal constant OTHER_CURVE = 2;
 
     QuestVoteEnforcer internal enforcer;
+    TimelockController internal timelock;
     uint256 internal curveId;
     uint256 internal start;
     uint256 internal end;
 
-    // Test-only fixture atoms (fork state only); never deployment values.
+    // Test-only fixture atoms (fork state only); never deployment values. Testnet has no DAO
+    // triple, so the fork creates one.
+    bytes32 internal dao;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal entry1;
@@ -75,6 +82,7 @@ contract QuestVoteEnforcerForkTest is Test {
     bytes32 internal quest2Triple;
 
     address internal coFounder;
+    address internal safe;
     address internal admin;
     address internal walletA;
     uint256 internal pkA;
@@ -117,14 +125,28 @@ contract QuestVoteEnforcerForkTest is Test {
         assertEq(VAULT.calculateAtomId(bytes(ENDS_ON_DATA)), ENDS_ON, "ends_on id drift");
         assertTrue(VAULT.isAtom(COLLECTION) && VAULT.isAtom(BEST_OF) && VAULT.isAtom(STARTS_ON) && VAULT.isAtom(ENDS_ON));
 
-        // The enforcer, as the deploy script builds it on testnet; account 1 is a listed admin.
+        dao = _triple(
+            fixtures,
+            _atom(fixtures, "quest-vote-enforcer-fork-fixture: DAO"),
+            _atom(fixtures, "quest-vote-enforcer-fork-fixture: of"),
+            _atom(fixtures, "quest-vote-enforcer-fork-fixture: intuition.box")
+        );
+
+        // The enforcer, as the deploy script builds it on testnet: a 7-day Timelock the Safe
+        // proposes and executes through, the Safe as pauser; account 1 is a listed admin.
         coFounder = makeAddr("coFounder");
+        safe = makeAddr("safe");
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
         admins[0] = admin;
-        enforcer = new QuestVoteEnforcer(
+        address[] memory safes = new address[](1);
+        safes[0] = safe;
+        timelock = new TimelockController(UPGRADE_DELAY, safes, safes, address(0));
+        enforcer = EnforcerProxy.deploy(
+            new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: VAULT,
+                daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
                 startsOnId: STARTS_ON,
@@ -133,8 +155,11 @@ contract QuestVoteEnforcerForkTest is Test {
                 delegateCloses: CLOSES
             }),
             coFounder,
+            address(timelock),
+            safe,
             admins
         );
+        vm.label(address(enforcer), "QuestVoteEnforcerProxy");
         vm.deal(admin, 10 ether);
 
         // Two quests in the collection, two entries on `quest`, one on `quest2`.

@@ -16,12 +16,14 @@ import {SimpleFactory} from "@delegation-framework/utils/SimpleFactory.sol";
 
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
+import {EnforcerProxy} from "../utils/EnforcerProxy.sol";
 
 /// @notice Fork suite of the delegation manager (spec/plan/delegation-account.md, ADRs 0032-0034)
 ///         on Intuition testnet 13579: voting accounts and delegation managers deployed by the
 ///         canonical SimpleFactory at their derived addresses, browser keys that sign delegations
 ///         and submit their DM's user operations themselves, the manager link, own votes, the
-///         brief's chain (owners to Saulo to Z) and every revocation. Runs only when
+///         brief's chain (owners to Saulo to Z) and every revocation, through the enforcer's proxy
+///         (spec ADR 0110). Runs only when
 ///         `INTUITION_TESTNET_RPC` is set, against a local anvil fork; skipped otherwise.
 contract DelegationManagerForkTest is Test {
     // The indexed testnet MultiVault (spec ADR 0003).
@@ -74,6 +76,8 @@ contract DelegationManagerForkTest is Test {
     uint256 internal end;
     address internal admin;
 
+    // Testnet has no DAO triple, so the fork creates one (fork state only).
+    bytes32 internal dao;
     bytes32 internal quest;
     bytes32 internal quest2;
     bytes32 internal entry1;
@@ -98,12 +102,23 @@ contract DelegationManagerForkTest is Test {
         assertGt(MULTISIG_IMPL.code.length, 0, "MultiSigDeleGatorImpl missing");
         (, curveId) = VAULT.getBondingCurveConfig();
 
+        address fixtures = makeAddr("fixtureCreator");
+        vm.deal(fixtures, 100 ether);
+        dao = _triple(
+            fixtures,
+            _atom(fixtures, "delegation-manager-fork-fixture: DAO"),
+            _atom(fixtures, "delegation-manager-fork-fixture: of"),
+            _atom(fixtures, "delegation-manager-fork-fixture: intuition.box")
+        );
+
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
         admins[0] = admin;
-        enforcer = new QuestVoteEnforcer(
+        enforcer = EnforcerProxy.deploy(
+            new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: VAULT,
+                daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
                 startsOnId: STARTS_ON,
@@ -112,12 +127,13 @@ contract DelegationManagerForkTest is Test {
                 delegateCloses: CLOSES
             }),
             makeAddr("coFounder"),
+            makeAddr("timelock"),
+            makeAddr("safe"),
             admins
         );
+        vm.label(address(enforcer), "QuestVoteEnforcerProxy");
         vm.deal(admin, 10 ether);
 
-        address fixtures = makeAddr("fixtureCreator");
-        vm.deal(fixtures, 100 ether);
         quest = _atom(fixtures, "delegation-manager-fork-fixture: quest");
         quest2 = _atom(fixtures, "delegation-manager-fork-fixture: quest 2");
         entry1 = _atom(fixtures, "delegation-manager-fork-fixture: entry 1");
