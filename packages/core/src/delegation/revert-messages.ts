@@ -146,6 +146,8 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
     "This quest has no timestamp schedule: delegated votes need one.",
   ScheduleTripleMissing: () =>
     "This quest has no timestamp schedule: delegated votes need one.",
+  ScheduleAdminsDiffer: () =>
+    "This quest’s start and end are held by two different admins: delegated votes need both from one.",
   ScheduleTripleNotPositive: () =>
     `This quest’s schedule is not a claim the enforcer reads. ${RELOAD}`,
   InvalidTimestamp: () =>
@@ -172,12 +174,26 @@ const CUSTOM: Record<string, (args: readonly unknown[]) => string> = {
   RenounceDisabled: () =>
     "The enforcer’s ownership cannot be renounced, only transferred.",
   ZeroAddress: () => "The enforcer needs a non-zero address.",
+  NoCodeAt: ([account]) =>
+    `The enforcer’s DelegationManager is a contract; ${String(account)} holds no code.`,
   ZeroTermId: () =>
-    "The enforcer needs the collection, best of, starts_on and ends_on atoms.",
+    "The enforcer needs the DAO, the collection, best of, starts_on and ends_on terms.",
+  TermNotCreated: ([termId]) =>
+    `The enforcer needs the DAO and the collection created on the MultiVault; ${String(termId)} is not.`,
   TooManyAdmins: ([count, max]) =>
     `The enforcer lists at most ${String(max)} admins at deployment, not ${String(count)}.`,
   AdminUnchanged: ([admin, listed]) =>
     `${String(admin)} is already ${listed ? "listed" : "not listed"}.`,
+  // QuestVoteEnforcer: its Timelock, its pause and its caller (ADRs 0110, 0117, 0122)
+  EnforcedPause: () => "The DAO has paused votes through delegation accounts.",
+  ExpectedPause: () => "The enforcer is not paused.",
+  NotTheTimelock: ([account]) =>
+    `Only the enforcer’s Timelock upgrades it; ${String(account)} is not the Timelock.`,
+  NotThePauser: ([account]) =>
+    `Only the enforcer’s pauser pauses or unpauses it; ${String(account)} is not the pauser.`,
+  // the enforcer's NotDelegationManager(address) and the framework's NotDelegationManager(): one cause
+  NotDelegationManager: () =>
+    `Only the DelegationManager runs this step. ${RELOAD}`,
   // DelegationAccount, voting account, MultiVault
   CannotUseADisabledDelegation: () => "This delegation was revoked.",
   AlreadyDisabled: () => "This delegation is already revoked.",

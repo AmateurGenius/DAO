@@ -415,12 +415,20 @@ export const questVoteEnforcerAbi = parseAbi([
   "event DelegationUsed(address indexed delegationManager, bytes32 indexed delegationHash, bytes32 indexed questId, address wallet, address redeemer)",
 ]);
 
-/** Every error `QuestVoteEnforcer` (and its `Ownable2Step`) reverts with, for readable preflight reasons. */
+/**
+ * Every error `QuestVoteEnforcer` declares, and those of its OpenZeppelin
+ * parents a call from the app can meet (`Ownable2Step`, `Pausable`), for
+ * readable preflight reasons.
+ */
 export const questVoteEnforcerErrorsAbi = parseAbi([
   "error OwnableUnauthorizedAccount(address account)",
   "error OwnableInvalidOwner(address owner)",
+  "error EnforcedPause()",
+  "error ExpectedPause()",
   "error ZeroAddress()",
+  "error NoCodeAt(address account)",
   "error ZeroTermId()",
+  "error TermNotCreated(bytes32 termId)",
   "error TooManyAdmins(uint256 count, uint256 max)",
   "error AdminUnchanged(address admin, bool listed)",
   "error RenounceDisabled()",
@@ -444,10 +452,14 @@ export const questVoteEnforcerErrorsAbi = parseAbi([
   "error ScheduleTripleNotPositive(bytes32 tripleId)",
   "error NotAnAdmin(address account)",
   "error ScheduleNotHeld(bytes32 tripleId, address admin)",
+  "error ScheduleAdminsDiffer(address startsOnAdmin, address endsOnAdmin)",
   "error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp)",
   "error DelegationAlreadyUsed(bytes32 delegationHash, bytes32 questId)",
   "error ManagerLinkNotFromVotingAccount(address delegator, address votingAccount)",
   "error DelegateLinkDisabled(bytes32 delegateLink)",
+  "error NotTheTimelock(address account)",
+  "error NotThePauser(address account)",
+  "error NotDelegationManager(address caller)",
 ]);
 
 type Reads = Pick<PublicClient, "readContract">;
