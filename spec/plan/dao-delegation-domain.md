@@ -1,6 +1,6 @@
 # Plan: a delegation for the whole DAO
 
-**Status:** plan, being built (user, 2026-12-15; ADR 0110, 2026-12-22): the contract change is built and tested, not deployed (ADR 0112); the predicate between levels is open
+**Status:** plan, being built (user, 2026-12-15; ADR 0110, 2026-12-22): the contract change is built and tested, not deployed (ADR 0112); the predicate between levels is decided, read from the first upgrade (ADR 0120)
 
 ## Goal
 
@@ -29,7 +29,7 @@ domains become a tree:
 | Top of the tree             | the triple `(DAO, of, intuition.box)`                              |
 | Middle level                | the existing `Intuition.box Quest` atom (ADR 0123)                 |
 | DAO level's reach           | every DAO vote; the quest enforcer is the first to accept it       |
-| Predicate linking the levels | **open** (user: "need more thinking")                             |
+| Predicate linking the levels | decided (ADR 0120): `best of` from a quest to the quests; `is a subdomain of` between domains, the DAO at the root, read from the first upgrade |
 
 ## Contract change (`QuestVoteEnforcer`)
 
@@ -41,13 +41,15 @@ domains become a tree:
   level comes from a triple anyone can create; the DAO and the collection are settings of the
   contract) (ADR 0112).
 - The quest's membership in the collection stays a triple check
-  `(quest, P, Intuition.box Quest)`. Today `P` is `best of` (`BEST_OF_ID`). The contract does not
-  read the predicate between the collection and the DAO. If the open predicate decision picks
-  another one for the quest → collection link, it becomes a new setting (`PART_OF_ID`) in a new
-  version, which takes effect only after the Timelock's 7-day delay (ADR 0110). Its setup runs
-  inside the scheduled upgrade and refuses any caller but the Timelock, so nobody else picks the
-  predicate (`contracts/SECURITY_REVIEW.md`, upgrade procedure). Delegations name the proxy, so
-  they keep working across the upgrade.
+  `(quest, best of, Intuition.box Quest)` (`BEST_OF_ID`): `best of` stays the link of the quests
+  (ADR 0120). This version reads no predicate between the collection and the DAO (step 1 of ADR
+  0120). The first upgrade reads domains from the graph (step 2): every link between domains uses
+  `is a subdomain of`, the DAO at the root, and counts only if a listed admin holds shares on it.
+  The id of the `is a subdomain of` atom becomes a new setting of that version, which takes
+  effect only after the Timelock's 7-day delay (ADR 0110). Its setup runs inside the scheduled
+  upgrade and refuses any caller but the Timelock, so nobody else picks the predicate
+  (`contracts/SECURITY_REVIEW.md`, upgrade procedure). Delegations name the proxy, so they keep
+  working across the upgrade, those signed in step 1 with no new signature (ADR 0120).
 - `DAO_ID` and `COLLECTION_ID` are in every delegation's signed terms: an upgrade that changes
   either stops the delegations that name the old id. Both are final at the mainnet deployment.
 - Tests: a delegation on the DAO votes on any quest; on the collection, same; on one quest, that
@@ -67,15 +69,19 @@ domains become a tree:
 
 ## Mainnet setup (`packages/core/scripts/setup-mainnet.ts`)
 
-- Atoms "DAO", "of"; triple `(DAO, of, intuition.box)`; triple
-  `(Intuition.box Quest, P, DAO triple)` once P is chosen; no "Quests" atom (ADR 0123). Then the
-  enforcer with `daoId`, then quests 1 and 2 (links to `intuition-box/quests`), schedules,
-  rewards, the 20 values. Dry run, fork rehearsal, then send.
+- Atoms "DAO", "of"; triple `(DAO, of, intuition.box)`; no "Quests" atom (ADR 0123). The link
+  `(Intuition.box Quest, is a subdomain of, DAO triple)` and its predicate atom belong to step 2
+  of ADR 0120: this version reads neither. Then the enforcer with `daoId`, then quests 1 and 2
+  (links to `intuition-box/quests`), schedules, rewards, the 20 values. Dry run, fork rehearsal,
+  then send.
 
 ## Open
 
-- The predicate between levels (collection → DAO, Quest #1 → collection). Options seen so far:
-  `best of` everywhere, or `is part of` for domains with `best of` kept for entries.
+- **Decided by ADR 0120**: the predicate between levels. `best of` stays the link from a quest
+  to the quests and from an entry to its quest; every link between domains uses
+  `is a subdomain of`, the DAO at the root, read from the first upgrade.
+- Whether a delegation on the whole DAO reaches a new domain by itself, or asks the member first
+  (ADR 0120, issue #96).
 - Whether values (and later budget lines, members) are claimed against the DAO triple rather than
   the `intuition.box` atom.
 
