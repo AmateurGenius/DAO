@@ -40,8 +40,18 @@ export type QuestVoteEnforcerConfig = {
   chainId: number;
   /** The MultiVault the enforcer was deployed against: every vote targets it. */
   multivault: Address;
+  /**
+   * The address delegations name: the ERC-1967 proxy in front of
+   * `QuestVoteEnforcer` (ADR 0110), or the enforcer itself where it was
+   * deployed before the proxy.
+   */
   enforcer: Address;
-  /** `Intuition.box Quest`: every voted quest is `(quest, best of, collection)`. */
+  /**
+   * The DAO level, the triple `(DAO, of, intuition.box)`: a link on it covers
+   * every quest (ADR 0112). Null where the deployment has no DAO level.
+   */
+  daoId: Hex | null;
+  /** The quests collection (the `Intuition.box Quest` atom): every voted quest is `(quest, best of, collection)`. */
   collectionId: Hex;
   bestOfId: Hex;
   startsOnId: Hex;
@@ -64,6 +74,10 @@ export type EnforcerDeployment =
       publisher: Address | null;
       /** The account predicates the publisher writes at setup; null until the manifest names them. */
       predicates: AccountPredicates;
+      /** The `TimelockController`, the only account that may upgrade the enforcer (ADR 0110); null where the manifest names none. */
+      timelock: Address | null;
+      /** The account that may pause and unpause the enforcer, the DAO's Safe (ADR 0110); null where the manifest names none. */
+      pauser: Address | null;
     }
   | { kind: "not-deployed"; chainId: number }
   | { kind: "invalid"; chainId: number; reason: string };
@@ -84,12 +98,15 @@ const termId = z
 
 /**
  * The fields the app reads from `packages/core/deployments/<chainId>.json`
- * (ADR 0014); the deployment may record more (owner, admins).
+ * (ADRs 0014, 0111); the deployment may record more (owner, admins).
  */
 const enforcerManifestSchema = z.object({
   chainId: z.number().int().positive(),
   multivault: nonZeroAddress,
+  /** The ERC-1967 proxy's address, the one delegations name (ADR 0110). */
   questVoteEnforcer: nonZeroAddress,
+  /** The enforcer's `DAO_ID()`; a manifest without it has no DAO level (ADR 0111). */
+  daoId: termId.optional(),
   collectionId: termId,
   bestOfId: termId,
   startsOnId: termId,
@@ -99,6 +116,9 @@ const enforcerManifestSchema = z.object({
   /** The `has voting account` and `has delegation manager` predicates (spec/plan/delegation-account.md, Ontology), once created. */
   hasVotingAccountId: termId.optional(),
   hasDelegationManagerId: termId.optional(),
+  /** The enforcer's `timelock()` and `pauser()` (ADR 0110). */
+  timelock: nonZeroAddress.optional(),
+  pauser: nonZeroAddress.optional(),
 });
 
 /**
@@ -139,6 +159,7 @@ export function questVoteEnforcerDeployment(
       chainId,
       multivault: m.multivault,
       enforcer: m.questVoteEnforcer,
+      daoId: m.daoId ?? null,
       collectionId: m.collectionId,
       bestOfId: m.bestOfId,
       startsOnId: m.startsOnId,
@@ -150,6 +171,8 @@ export function questVoteEnforcerDeployment(
       hasVotingAccountId: m.hasVotingAccountId ?? null,
       hasDelegationManagerId: m.hasDelegationManagerId ?? null,
     },
+    timelock: m.timelock ?? null,
+    pauser: m.pauser ?? null,
   };
 }
 

@@ -45,6 +45,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: 13579,
   multivault: MULTIVAULT,
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
