@@ -2968,3 +2968,55 @@ sends it, add the waiting case's test, and give the script a check that runs onc
 or accept the residual again in a new ADR. C-3 and C-4 change no behavior. Mainnet still needs the
 Safe's graph batch first (the script refuses before it, `NotAnAtom`), B-3's comparison before the
 Safe signs that batch, and the user's confirmation in the session.
+
+## The reviewer's C-1 and C-4, A-6 and B-3 (2026-12-22, after `86d55ce1`)
+
+What was done the same night with the pass above, and where A-6 and B-3 stand. `src/` and both
+scripts are unchanged.
+
+### What changed
+
+| Finding | Change | Commit |
+| --- | --- | --- |
+| C-1 (Low) | `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted`, the reviewer's proof: an upgrade scheduled with one day while the minimum is 0 is pending and not ready, and the raise refuses it with `OperationsPending([id])`. Mutant R1, `isOperationReady` in `_pendingAmong`, fails it alone: 13 of 14 pass | `2402e540` |
+| C-4 (Info) | The two comments of `test/QuestVoteEnforcer.faults.t.sol` say what the handler models: the linked delegations' terms name the new link and keep their hashes, standing for the delegations the owner signs anew (spec ADR 0039) | `b590a043` |
+| A-6 (Info) | The manifest writer, on `feat/dao-domain-core`: `dc66efe2` accepts the launch's delay of 0 or the raised 7 days, flags an owner that is not the pauser, reads `SUBDOMAIN_OF_ID` and records the Timelock's creation block; `2dbf4708` takes each contract's transaction and block from the receipt that created it. `contracts.mdx`: the four ids are four of those the enforcer pins | `1161384e` |
+| B-3 (Info) | The runbook is on the branch: `spec/plan/dao-delegation-domain.md`, Mainnet launch. Its step 2 compares the graph script's two ids with the pins before the Safe signs the graph batch | `d7366bb2` |
+
+### The deployment and the manifest, rehearsed on a fork of 1155
+
+On a local anvil fork of 1155 at block 12848692, which holds the Safe's graph batch, the deploy
+script was broadcast with `--unlocked --sender 0xc634457aD68b037E2D5aA1C10c3930d7e4E2d551`, the
+lead developer's address impersonated. Its log reads what the runbook's step 3 asks for.
+
+Forge 1.7.1 mined the Timelock and the proxy in block 12848694 and wrote their hashes against each
+other's entries of `run-latest.json`. The entry `TimelockController`, nonce 2413, carried
+`0xa19537d40d7f617769bc833c149249dec239ef576bf91f6cd6e2a3f706118375`, whose receipt created the
+proxy. The writer, which read each receipt by its entry's hash, named the Timelock's transaction
+as the proxy's. On 1155, where each transaction gets its own block, it would have read the
+Timelock's logs from the proxy's block and refused a good deployment. Since `2dbf4708` it pairs
+each contract with the receipt that names it, and names that transaction, which created
+`0x0099903e9F427bCbB9e46ef947f1C1F1cf51D8Ce` on the fork. The manifest it then printed had no
+problem. The Safe's schedule batch for the quest of 2026-12-28 ran as the Safe on that deployment,
+and the enforcer reads the schedule.
+
+### Runs
+
+| Run | Result |
+| --- | --- |
+| `forge test`, no RPC | 297 pass, 6 skipped |
+| `forge build --deny warnings` | No warning |
+| `forge fmt --check`, the two test files | Clean |
+| `test/RaiseUpgradeDelay.t.sol` on mutant R1 | The new test fails, and only it |
+| `packages/core` vitest, `feat/dao-domain-core` at `2dbf4708` | 1,093 pass, 74 skipped |
+
+### Open points
+
+- C-2 (Low) and C-3 (Info), before the raise: a check once the raise lands, the raise as one Safe
+  batch, and `RAISE_SALT` parsed, which change ADR 0141 and wait for the user's decision.
+- B-6 (Info), the edits of accepted ADRs 0138 and 0139: the user's decision.
+- A-5 (Info): ADR 0142 is Proposed.
+- Unchanged: I-1, the offsets' range check, F-4, F-5, R-8, and U-5 half met.
+
+No `contract-reviewer` pass covers the commits of this section; they change no source, script or
+deploy path.
