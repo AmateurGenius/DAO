@@ -2373,3 +2373,219 @@ deployment ships. A-1 is fixed, or accepted in writing, before the Safe sends th
 delay. A-3 and A-4 belong with ADR 0136's build, which the deployment already waits for; A-2 is a
 change to the tests only. Mainnet still needs ADR 0136's pinned ids, ADR 0138's build and the
 user's confirmation in the session.
+
+## Reviewer pass of the deploy script's 1155 pins (2026-12-22, commit `4b46ed21`, spec ADR 0140)
+
+**Reviewed:** 2026-12-22
+**Commit:** `4b46ed21` on `feat/enforcer-v2`, every line number below at that commit. The branch
+has since moved to `9bcdebdb`; the deploy script's only change after `4b46ed21`, in `8b7bbbaf`,
+makes one NatSpec line of `UPGRADE_DELAY` two, so the script's lines after 85 move down by one
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 33733561..4b46ed21` (11 files, ADR 0140, ADRs 0138 and 0139 amended):
+`script/DeployQuestVoteEnforcer.s.sol`, read whole, `test/DeployQuestVoteEnforcer.t.sol`,
+`test/fork/MainnetLaunch.fork.t.sol`, `test/fork/DeployQuestVoteEnforcer.fork.t.sol`, the deleted
+`test/mocks/SafeMock.sol`, `.env.example` and `audits/2026-12-22.md`, read against ADRs 0131, 0134,
+0136 and 0138-0140; `src/` is unchanged. Every run used a copy of the committed tree
+(`git archive 4b46ed21 contracts`)
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, forge-std 1.11.0, OpenZeppelin 5.0.2
+
+The pins do what ADR 0140 says whenever the EVM runs with chain id 1155: the ten settings, the
+Safe and the admin list are compared with the script's constants before any chain read, then the
+chain is checked, then the Safe, then the account `--sender` names broadcasts. Each dropped pin,
+and the pins moved after the chain reads, fail a test with the exact error. L-2, A-3 and A-4 are
+closed, and A-7 is handled in ADR 0139. One low finding is new: `forge script` lets the command
+line or the environment set the EVM's chain id, which the script reads to know it is on 1155,
+while forge signs for the RPC's chain; a run against 1155 with `EXPECTED_CHAIN_ID` and the EVM's
+chain id both set to 13579 skips the pins and the Safe check and deploys with the environment's
+settings (B-1, proven on a local fork, fix prototyped). One low finding predates this commit: the
+fault campaign's liveness check fails about one run in eight, by chance and not by an enforcer
+defect (B-2). Five informational ones follow (B-3 to B-7). No file of the branch changed but this
+one: the proofs, the mutants and the local fork ran on copies outside the repository.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `forge build --force --deny warnings` | 119 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test`, no RPC | First run: 280 pass, 1 fail, `invariant_FlagsAreExactlyTheDelegatedUses` with "no delegated vote accepted in this run" (B-2). With `cache/invariant` removed: 281 pass, 0 fail, the five fork suites skipped; `DeployQuestVoteEnforcer.t.sol` is 17 of them |
+| The fault campaign, 17 runs with an empty failure cache (the first `forge test`, then the suite alone) | 2 fail, 15 pass (B-2). Seed `0xea5ef9ba56e71cb8643d42e63eab9a28255711f8241f76e2d111443880f24074` fails every time; after a failure, the cached shrunk sequence fails every later run (8 of 8) until `cache/invariant` is removed |
+| That seed's failing run, replayed call by call with a log per vote, and a model of the handler's state run over the same 257 calls | 36 clean delegated attempts, all refused, each while the model has a path closed; no acceptance in a closed state (B-2) |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | 281 pass; `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39); `script/RaiseUpgradeDelay.s.sol` 100%; the deploy script 27/102 lines and 14/33 branches from the no-fork suite alone |
+| `forge coverage --match-contract "DeployQuestVoteEnforcer\|MainnetLaunch"`, both RPCs set | 46 pass; the deploy script 100% lines (102/102), statements (154/154), branches (33/33), functions (9/9) |
+| `MainnetLaunch.fork.t.sol`, `INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http` | 11 pass at block 12,848,864, 11 pass at 12,849,610 |
+| `DeployQuestVoteEnforcer.fork.t.sol`, `INTUITION_TESTNET_RPC` the public 13579 RPC | 18 pass |
+| Both `test_Run_*` tests in one invocation, both RPCs set | 2 pass, three times (B-5) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| The deploy script on a local anvil fork of 1155 (block 12,848,864), the Safe impersonated | Before the Safe's graph batch: refused `NotAnAtom("SUBDOMAIN_OF_TERM_ID", 0x8231…2eea)`. After the batch, sent as the Safe: the simulation logs the pinned settings, and `--sender 0xc634…d551 --unlocked --broadcast --slow` creates the implementation, the Timelock and the proxy from the sender at its nonces 2409 to 2411, at the addresses `cast compute-address` gives, each transaction with chain id 1155; the proxy holds the ten pinned settings and the Safe as owner, pauser and only admin, and the deployer is no admin |
+| B-1 on the same fork | `EXPECTED_CHAIN_ID=13579` and `FOUNDRY_CHAIN_ID=13579`, 1155 settings in the environment and `SAFE_ADDRESS=0x…bEEF`: the log says "chain id 13579" with no pinned line, forge broadcasts for chain 1155, and the enforcer's owner, pauser and Timelock proposer are `0x…bEEF`, an app admin is listed and the Safe is not. With the prototype fix: refused `WrongChain(1155, 13579)` under `FOUNDRY_CHAIN_ID` and under `--chain 13579`, and the normal simulation completes |
+| 24 mutants of the script, on a copy | Under "Do the new tests fail for the right reasons" |
+| `forge test --gas-report` on the unit suites, and the broadcast's receipts | Under "Gas" |
+
+### The pinned values, read again on 1155
+
+Read-only calls through the public RPC at block 12,848,864 and at the latest block, and the mainnet
+indexer for labels, by term id:
+
+- `eth_chainId` is 1155. The MultiVault `0x6E35…Fe7e` holds code, an ERC-1967 proxy. The
+  DelegationManager `0xdb9B…7dB3` answers `NAME` "DelegationManager" and `VERSION` "1.3.0", as on
+  13579.
+- The collection `0x70e9…9f6c` ("Intuition.box Quest"), `best of` `0xda00…2313`, `starts_on`
+  `0x2cb1…8d5c` and `ends_on` `0xe8fc…77d6` are created atoms. The two scheduled quests,
+  `0xa9330e88…dc6b` and `0x0ddf18a2…c0a1`, are atoms with `(quest, best of, collection)` created.
+- `is subdomain of` `0x8231…2eea` is the vault's `calculateAtomId` of the pinned `ipfs://` URI,
+  and the DAO triple `0x4fc0…c6e4` its `calculateTripleId` of `DAO` `0x5dc0…4b52`, the pinned
+  `of` atom and `intuition.box` `0x2cf7…f34c`. None of the three is created yet, as ADR 0140
+  expects. The five predicate files fetched from IPFS hash to their CIDs (sha256) and hold the
+  graph script's names and descriptions.
+- The Safe `0x73AA…9658` is a Safe 1.3.0 L2 proxy with owners `0xc634…d551`, `0xF3c0…4109` and
+  `0x25d5…2BA8` in the pinned order, threshold 1, nonce 0, no module and no guard, singleton
+  `0xfb1b…91EA` and fallback handler `0x0170…3804`. Neither `0x73AA…9658` nor `0x6E35…Fe7e`
+  holds code on 13579, and the testnet vault `0x2Ece…AB91` holds none on 1155, so a testnet
+  `.env` fails closed on 1155.
+
+### Read against the ADRs
+
+- **What reaches `initialize` on 1155.** Whenever `block.chainid` is 1155, `_checkMainnetSettings`
+  (`script/DeployQuestVoteEnforcer.s.sol:281-300`) compares the ten fields of `Config`, the Safe
+  and the admin list with the constants (`:184`), whichever caller reaches `deploy`: `run`, a
+  `--sig` call or a test. `initialize` takes `(config, safe, timelock, safe, admins)` (`:210-211`),
+  and the Timelock is built from constants (`:209`). On `EXPECTED_CHAIN_ID=1155`, `run` reads no
+  other variable (`:137-140`); `test_Run_DeploysWithThePinnedSettingsOnly` sets every other one
+  wrong and gets the pinned enforcer. The one way past the pins is an EVM chain id that is not the
+  RPC's (B-1).
+- **The order.** `WrongChain` (`:182`), the pins (`:184`), the vault's code, the five atoms and
+  the DAO triple (`:185-196`), the DelegationManager's code (`:198-199`), the Safe (`:202`), then
+  the broadcast (`:206`). A wrong setting is named for itself, and the Safe's live state is read
+  last before the broadcast. Moving the pins after the chain reads fails 14 tests.
+- **`--browser --sender <wallet> --broadcast --slow` on Foundry 1.7.1**, from the sources of
+  forge-script 1.7.1 and foundry-wallets 0.1.0, a probe script and the local fork. `run` executes
+  with `msg.sender` set to `--sender`, so `vm.startBroadcast(deployer)` records the three
+  creations from that wallet. Forge connects the browser wallet before the simulation, refuses to
+  broadcast if `--sender` is not the connected account ("No associated wallet for addresses"),
+  gives each transaction the RPC's chain id, and the browser signer refuses another sender or
+  chain than the wallet's; `--slow` sends one transaction at a time and stops when the account's
+  nonce has moved. Without `--sender`, the sender is the connected account. As ADR 0138 intends.
+- **What the commit removes.** No guard and no log line: the log gains "settings: pinned for 1155
+  in the script" and "deployer (holds no role)". The 14 tests that left the testnet suite with
+  `SafeMock` are rerun on the real Safe in `MainnetLaunch.fork.t.sol`, made moot by the pins (the
+  environment's signer list, another contract as the Safe) or, for L-2's proof, replaced by an
+  exact one. One property lost its only test: the signers in any order (B-4).
+- **L-2: closed.** The collection is pinned (`:291`), and
+  `test_RevertWhen_TheCollectionIsNotTheMainnetOne` expects `NotTheMainnetValue("COLLECTION_TERM_ID")`;
+  it fails once the pin is dropped.
+- **A-3: closed.** No bare `vm.expectRevert()` is left in `test/`. Each pin test expects its own
+  error, and the no-fork suite shows that the other settings passed by reaching
+  `NoCodeAt(0x6E35…Fe7e)`, the first chain read.
+- **A-4: closed.** The Safe (`:298`) and the MultiVault (`:286`) are pinned. The Safe's singleton,
+  guard and fallback handler are still logged and not compared: its address is pinned, its proxy
+  code cannot change, and only its own signers can change those three, who already hold every
+  power it has (ADR 0131).
+- **A-7: handled in writing.** ADR 0139 now says that a quest takes own votes through the
+  delegation account only once its `is subdomain of` claim exists, and that the graph script runs
+  on 1155 before the deployment with the app's admins (`--admins`, in
+  `packages/core/scripts/setup-enforcer-graph.ts` on `feat/dao-domain-core` at `41d2f1af`), so the
+  two scheduled quests are filed. `test_Graph_CreatesThePinnedIds` checks both claims after the
+  Safe's batch; no test of this commit casts an own vote on 1155. The ADR was edited in place (B-6).
+- **NatSpec and errors.** `NotTheMainnetValue`, the new constants, `mainnetConfig` and
+  `mainnetSafeSigners` carry NatSpec, the getters with `@return`; the script reverts with custom
+  errors only; no new line passes 120 columns.
+
+### Do the new tests fail for the right reasons
+
+24 mutants of the script on a copy, each against the no-fork suite (17 tests); the five it misses,
+also against `MainnetLaunch.fork.t.sol` (11 tests):
+
+| Mutant | `DeployQuestVoteEnforcer.t.sol` | `MainnetLaunch.fork.t.sol` |
+| --- | --- | --- |
+| Each of the 12 pins dropped: the ten settings, the Safe, the admins | Killed, each by its own test, on the exact error | |
+| The admins compared without the length, or by the length alone | Killed | |
+| The pins after the chain reads | Killed by 14 tests | |
+| The pins on every chain | Killed by `test_Deploy_PinsNothingOnAnotherChain` | |
+| Each setting compared with itself | Killed by 14 tests | |
+| The pinned `is subdomain of` id off by one digit; the pinned signers reordered | Killed by `test_MainnetSettings_AreTheValuesReadOn1155` | |
+| `run` on 1155 reads the environment | Survives | Killed by `test_Run_DeploysWithThePinnedSettingsOnly` |
+| No Safe check | Survives | Killed by 6 tests |
+| The Safe checked against an empty signer list | Survives | Killed by 6 tests |
+| The signers compared in order | Survives | Survives (B-4) |
+| `vm.startBroadcast()` with no account | Survives | Survives; under `run` the default broadcaster is `--sender`, so it is the same |
+
+### Threat model (security.md), for this diff
+
+**Reentrancy: clean.** The script reads the vault, the DelegationManager and the Safe with view
+calls before the broadcast, and makes three creations inside it. `src/` is unchanged.
+
+**Access control: as ADRs 0131, 0133 and 0139 say on 1155, except under B-1.** The Safe is the
+owner, the pauser, the Timelock's only proposer, canceller and executor, and the only admin, and
+the deployer keeps no role (`test_Deploy_TheSafeAloneDrivesTheTimelock`). Under B-1 the
+environment's `SAFE_ADDRESS` and `QUEST_ADMIN_ADDRESSES` take those places.
+
+**Integer arithmetic: clean.** The diff adds no arithmetic.
+
+**Input validation: every setting pinned on 1155, with one way around.** The twelve values are
+compared with constants, then checked on chain; the offsets, the delay and the DelegationManager
+are constants on every chain. The gate reads `block.chainid`, which the command line can set
+(B-1).
+
+**Front-running / MEV: one griefing path, which fails closed.** Anyone can create an atom labeled
+`of` or `is subdomain of` before the Safe's batch is built, and the graph script would reuse it;
+the batch would then create other ids than the pins, and the deployment refuse them (B-3). The
+three creations carry nothing an observer could take.
+
+**Signature replay: unchanged.** No signed payload. Forge signs each transaction for the RPC's
+chain, and the browser wallet for its own.
+
+**Oracles / external data: unchanged.** The listed admin, the Safe alone at the launch, is the
+only authority on windows.
+
+**DoS via unbounded loops: clean.** `_sameSigners` compares three signers with three; the pins
+are straight-line code.
+
+**Upgradeability: unchanged.** `storage-layout/check.sh` matches both baselines. The delay of 0 and
+the Safe as the Timelock's only proposer are constants on 1155 too.
+
+**Events: unchanged.** `src/` emits as before; the script's log gains two lines.
+
+### Gas
+
+`src/` is unchanged, and so is the implementation's deployment, 3,424,069 gas in the unit suites'
+report. On the local fork of 1155 the broadcast used 3,424,069 gas for the implementation,
+1,586,100 for the TimelockController and 490,569 for the proxy and its `initialize`, 5,500,738 in
+all; forge estimated 7,150,958 with its default margin, at a gas price of 0.0134 gwei.
+
+### Code maturity
+
+Unchanged from the previous pass's scorecard. Testing stays Moderate (2): the 1155 path of the
+script is now tested in CI and on a fork of 1155 against the real Safe, and the fault campaign is
+unreliable (B-2).
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| B-1 | Low | `script/DeployQuestVoteEnforcer.s.sol:137-140` (`run`), `:182`, `:184` and `:202` (`deploy`); ADR 0140, "Decision" ("On 1155 `run()` reads `EXPECTED_CHAIN_ID` and no other variable") | `run` takes the pinned path when `EXPECTED_CHAIN_ID` is 1155, and `deploy` pins and checks the Safe when `block.chainid` is 1155. In `forge script`, `--chain`, `--chain-id` and `FOUNDRY_CHAIN_ID` (which forge also loads from `contracts/.env`), like `chain_id` in `foundry.toml`, set `block.chainid`, while forge signs every transaction for the RPC's `eth_chainId`. With `EXPECTED_CHAIN_ID=13579`, the `.env.example` default, and the EVM's chain id set to 13579, a run against 1155 passes `WrongChain`, skips the pins and `_checkSafe`, and deploys on 1155 with every setting from the environment. The chain checks still run on 1155 and only ask that the vault has code and the terms exist: a testnet `.env` fails closed, since the testnet vault has no code there, but 1155 values pass (three testnet ids are 1155 ids already), and with them any `SAFE_ADDRESS` and `QUEST_ADMIN_ADDRESSES`. On the local fork the bypass deployed an enforcer whose owner, pauser and Timelock proposer is `0x…bEEF`, with an app admin listed and the Safe not one. Only the log tells: "chain id 13579" and no "settings: pinned" line, where forge itself prints "Chain 1155" | First in `deploy`, when a fork is active (`try vm.activeFork()`), compare `block.chainid` with the RPC's chain id (`vm.rpc("eth_chainId", "[]")`) and revert `WrongChain(rpcChainId, block.chainid)` when they differ; the no-fork suite runs with no fork and skips it. Prototyped on a copy: the 17 no-fork, 11 mainnet fork and 18 testnet fork tests pass, and the bypass is refused `WrongChain(1155, 13579)` under `FOUNDRY_CHAIN_ID` and under `--chain 13579`. Pin it on the 1155 fork: `vm.chainId(13579)`, then `deploy(deployer, 13579, …)` expects that error. Until it lands, the runbook passes no `--chain` or `--chain-id`, sets no `FOUNDRY_CHAIN_ID` in the shell or `contracts/.env`, and requires "chain id 1155" and "settings: pinned for 1155 in the script" in the simulation's log before anyone signs. Same class as L-2 and A-4 |
+| B-2 | Low | `test/QuestVoteEnforcer.faults.t.sol:708-711` (`afterInvariant`), with `:232-237` (`warp`), `:240-246` (`setAdminListed`), `:250-253` (`disableLink`), `:256-258` (`setCurve`) and `:263-270` (`govern`); `foundry.toml:27-28`. Predates this commit | `afterInvariant` asks every run of 256 calls to accept a delegated vote, but the handler's own actions can keep every delegated path closed for a whole run. The seed above fails: replayed with a log per vote, its run moved the default curve to 2 for calls 2 to 24, disabled link 0 at call 36 and link 1 at call 56 for good, and paused five times over 78 of its 257 calls; its 36 clean delegated attempts were all refused, 16 `EnforcedPause`, 9 `DelegateLinkDisabled`, 5 `ScheduleNotHeld`, 3 `NotAnAdmin`, 3 `OutsideDelegationWindow`. A model of the handler's state over the same calls finds each refusal justified and no acceptance in a closed state: the enforcer is right, and the check passes by chance, failing 2 runs in 17. CI runs the campaign twice per job (`.github/workflows/ci.yml:56-57`), so about one job in five fails on unchanged code, and locally the cached shrunk sequence then fails every run. `foundry.toml`'s comment says every run accepts delegated votes | Judge refusals: for each clean delegated vote the handler predicts the outcome from its ghosts and the state it reads before the hook (pause, listed admin, default curve and the admin's shares, window, link, flag), and an invariant requires that no vote predicted open is refused, A-2's optional last step. `afterInvariant` then requires an accepted delegated vote only of a run with an attempt predicted open. Have `disableLink` replace the disabled link with a fresh hash, so linked delegations keep voting, and correct the comment in `foundry.toml` |
+| B-3 | Info | `script/DeployQuestVoteEnforcer.s.sol:102`, `:109-110`; `packages/core/scripts/setup-enforcer-graph.ts` and `findCanonicalAtomByLabel` (`packages/core/src/intuition/atoms.ts`) on `feat/dao-domain-core` at `41d2f1af` | Two pins exist only once the Safe's batch creates them from the data the graph script pins, and the graph script first takes an existing atom with the exact label (`_eq`), pinning only when there is none. Today no atom on 1155 is labeled exactly `of`, `is domain of`, `is subdomain of`, `has voting account` or `has delegation manager` (only `Of`, capitalized). If one appears before the batch is built, or the pin API returns another CID for the same predicate, the batch creates other ids, and the deployment refuses with `NotAnAtom` or `NotATriple`: it fails closed, and the launch waits for new pins | Before the Safe signs the batch, compare the `DAO_TERM_ID` and `SUBDOMAIN_OF_TERM_ID` the graph script prints with the two pins; or, on 1155, have the graph script use the five pinned URIs rather than a label lookup |
+| B-4 | Info | `script/DeployQuestVoteEnforcer.s.sol:324-334` (`_sameSigners`) and `:206` | `test_Deploy_OnMainnetTakesTheSignersInAnyOrder` left with `SafeMock`, so nothing tests ADR 0131's "in any order" now: the mutant that compares in order passes both suites. It would refuse the real Safe only if its owner list were reordered (a signer removed and added back), so it fails closed. Nothing tests either that the three contracts come from `deployer`; the mutant with no account behaves the same under `run` | On the 1155 fork, `vm.mockCall` the Safe's `getOwners` with the signers reversed and expect the deployment; check that the implementation is at `vm.computeCreateAddress(deployer, nonce)` |
+| B-5 | Info | `test/fork/MainnetLaunch.fork.t.sol:146-158`; `test/fork/DeployQuestVoteEnforcer.fork.t.sol:168-179` | `vm.setEnv` writes the process's environment, which forge's parallel tests share. The two `test_Run_*` tests set `EXPECTED_CHAIN_ID` and nine other variables to different values, so in one invocation with both RPCs set one can read the other's. Three such runs passed; two tests of one suite doing the same collided on a copy (`WrongChain(13579, 1155)`) | Run the fork suites one file at a time, as `.env.example` says, or keep the environment to one of the two tests and have the other call `deploy` |
+| B-6 | Info | ADR 0138, line 35; ADR 0139, lines 49-63 ("Consequences"); `.claude/rules/workflow.md`, "Decisions: always an ADR" | The commit changes the text of two accepted ADRs, 0138 (the test key) and 0139 (own votes need the claim; the graph script runs with `--admins`), where the rule says an accepted ADR is never edited and a new one supersedes it. The changes are right, but neither ADR says it was changed, or by which | Restore both texts and carry the two changes in ADR 0140 ("Supersedes in part"), or add an "Amended by 0140" line to each |
+| B-7 | Info | `apps/web/content/docs/developers/contracts.mdx:170`, `:194`; `apps/web/content/docs/developers/environment.mdx:83`, `:87` | The developer docs still say the script reads everything from the environment and that `DEPLOYER_PRIVATE_KEY` is kept in `contracts/.env`, and list `DEPLOYER_PRIVATE_KEY` and `ENFORCER_OWNER_ADDRESS`, which no script reads | Align both pages with `.env.example`: on 1155 `EXPECTED_CHAIN_ID` alone, no key, `--sender` with `--browser` |
+
+Open from earlier passes, unchanged at `4b46ed21`: A-1 and A-2, which the branch's later
+`8b7bbbaf` (ADR 0141) and `9bcdebdb` address, outside this pass; A-5, A-6, L-3 and I-1 with their
+skipped proofs, the offsets' range check, F-4, F-5 and R-8. `9bcdebdb` keeps `afterInvariant` and
+the handler's closing actions as they are, so B-2 stands there. U-5 is half met: since
+`78f472e5`, which precedes `ec440a1b`, CI's `contracts` job runs `forge build`, `forge test` and
+`forge coverage` on every pull request into `dev` and `main` (`.github/workflows/ci.yml:41-57`),
+so the previous section's "no CI job runs any suite" was out of date; `storage-layout/check.sh`
+and `slither-check-upgradeability` are still not in it.
+
+### Verdict
+
+**PASS** for the deployment of 2026-12-28. On 1155 the pins hold whenever the EVM's chain id is
+the RPC's, the order of the checks is right, and every new test fails for its own reason. B-1 is
+fixed before the broadcast (a dozen lines and one fork test), or the runbook holds its three
+conditions: no `--chain` or `--chain-id`, no `FOUNDRY_CHAIN_ID` in the shell or `contracts/.env`,
+and "chain id 1155" with "settings: pinned for 1155 in the script" in the simulation's log before
+anyone signs. B-2 changes the campaign only and does not gate the deployment. Mainnet still needs
+the Safe's graph batch first, which the script requires (refused before it on the fork), and the
+user's confirmation in the session.
