@@ -337,6 +337,20 @@ contract RaiseUpgradeDelayTest is Test {
         raiser.transactions(timelock, scheduled, bytes32(0));
     }
 
+    /// An upgrade the Safe scheduled with a delay of its own, one day, waits for its timestamp and is
+    /// not ready yet; it keeps its one day after the raise, so the script refuses it all the same.
+    function test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted() public {
+        bytes memory data = _upgradeData();
+        vm.prank(safe);
+        timelock.schedule(address(enforcer), 0, data, bytes32(0), keccak256("a day"), 1 days);
+        bytes32 upgrade = timelock.hashOperation(address(enforcer), 0, data, bytes32(0), keccak256("a day"));
+        assertTrue(timelock.isOperationPending(upgrade));
+        assertFalse(timelock.isOperationReady(upgrade), "the upgrade is ready");
+        bytes32[] memory scheduled = _scheduled();
+        vm.expectRevert(_pending(upgrade));
+        raiser.transactions(timelock, scheduled, bytes32(0));
+    }
+
     /// A raise whose schedule was sent and whose execution was not is itself pending: the Safe
     /// cancels it, or executes it, before the script prints a raise again.
     function test_RevertWhen_TheRaiseIsHalfSent() public {
