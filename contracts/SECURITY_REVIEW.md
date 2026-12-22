@@ -2727,3 +2727,244 @@ At `ce171ed3`, and the two suites on the shared base again at `50a4d91e`.
   half met: CI runs `forge build`, `forge test` and `forge coverage`, and `storage-layout/check.sh`
   and `slither-check-upgradeability` run by hand, as above.
 - No `contract-reviewer` pass has covered `4b46ed21..50a4d91e` yet.
+
+## Reviewer pass of the fixes since `4b46ed21` (2026-12-22, commit `384ecdd5`, spec ADRs 0139-0141)
+
+**Reviewed:** 2026-12-22
+**Commit:** `384ecdd5` on `feat/enforcer-v2`, every line number below at that commit
+**Reviewer:** the `contract-reviewer` agent
+**Scope:** `git diff 4b46ed21..384ecdd5 -- contracts apps/web/content/docs/developers` (16 files,
+ADRs 0139-0141): `script/RaiseUpgradeDelay.s.sol` and its two suites,
+`test/fork/MainnetLaunch.fork.t.sol` and `test/fork/DelegationFork.sol`, read whole; the B-1 lines
+of the deploy script; the fault campaign's oracle and handler; the DelegationManager suite's move to
+the shared base, test by test; `foundry.toml`, `.env.example` and the two developer pages; the
+developer's record above, read as claims to check; ADR 0142 (Proposed), for A-5 and L-3 only.
+`src/` has no diff and no commit since `ec440a1b`. Every run used a copy of the committed tree
+(`git archive 384ecdd5 contracts`) outside the repository
+**Toolchain:** forge, cast and anvil 1.7.1, solc 0.8.23, forge-std 1.11.0, OpenZeppelin 5.0.2,
+Slither 0.11.5
+
+The record holds for B-1, B-2, B-4 and B-7: each fix does what it says and fails a test on the
+mutant it guards against. A-2 is closed. A-1 is fixed for the case it names, an operation left
+pending when the script runs, and the code reads "pending" right, an operation still waiting for
+its timestamp included. Two gaps remain in the raise, a step after the deployment, and neither is
+in the code the deployment ships. The raise's tests schedule every pending operation with no delay,
+so ready: a script that refused ready operations only would pass all 17 of them, and let the raise
+land over an upgrade waiting a day, which then runs a day later under a Timelock that reads 7 days
+(C-1, proven on a copy). And once the raise lands, the script stops at `DelayAlreadyRaised` before
+it reads any operation: an operation scheduled at delay 0 between the script's last run and the
+raise, the residual ADR 0141 accepts, stays ready at once after it, and nothing on the branch shows
+it (C-2, proven). Two informational findings: a mistyped `RAISE_SALT` becomes 0 without a refusal
+(C-3), and the campaign's comment on a replaced link contradicts ADR 0039 (C-4). B-3 and B-6 stay
+open, and B-6 recurred. No file of the branch changed but this one: the proofs, the mutants and the
+forks ran on copies outside the repository.
+
+### Runs
+
+| Check | Result |
+| --- | --- |
+| `src/` since `ec440a1b` | No diff, no commit |
+| `forge build --force --deny warnings` | 122 files, solc 0.8.23, no compiler or forge-lint warning |
+| `forge test`, no RPC | 13 suites: 296 pass, 0 fail, 6 skipped (the fork suites); the raise's unit suite is 13 of them, the deploy script's 17, the fault campaign's 17 |
+| The fault campaign alone, 41 runs, each with an empty failure cache: 20 random seeds, B-2's seed `0xea5ef9ba…4074`, 20 more random seeds | 41 pass. At B-2's rate, 2 failures in 17 runs, 40 random passes in a row would come by chance about once in 150 |
+| The 13579 fork suites, one file at a time, on a local anvil fork of 13579 at block 10,263,338 | `QuestVoteEnforcer.fork` 49 pass; `DeployQuestVoteEnforcer.fork` 19; `DelegationManager.fork` 33, the L-3 and I-1 proofs skipped; `MultiVault.fork` 8 |
+| The two 1155 suites, one file at a time, `INTUITION_MAINNET_RPC=https://rpc.intuition.systems/http` | `MainnetLaunch.fork.t.sol` 23 pass at the latest block, none skipped, since the graph is not created on 1155 yet; `RaiseUpgradeDelay.fork.t.sol` 4 pass |
+| `8fdb551f`'s move of the DelegationManager suite to `DelegationFork.sol` | The suite's 35 test names are the same before and after, each moved helper keeps its body, formatting aside, and `_argsWith` now calls `_argsBy` with `admin` |
+| `forge coverage --no-match-path 'test/fork/*' --report summary` | `src/QuestVoteEnforcer.sol` 100% lines (200/200), statements (256/256), branches (49/49), functions (39/39) |
+| `forge coverage --match-contract RaiseUpgradeDelay`, the 1155 RPC | 17 pass; `script/RaiseUpgradeDelay.s.sol` 100% lines (81/81), statements (116/116), branches (11/11), functions (10/10), the waiting state untested all the same (C-1) |
+| `forge coverage --match-contract "DeployQuestVoteEnforcer\|MainnetLaunch" --threads 1`, both RPCs | 59 pass; `script/DeployQuestVoteEnforcer.s.sol` 100% lines (109/109), statements (165/165), branches (35/35), functions (10/10). One thread, since both suites' `test_Run_*` set the same variables (B-5) |
+| `storage-layout/check.sh` | Both baselines match, exit 0 |
+| `forge build --force --build-info`, then `slither . --ignore-compile --filter-paths "dependencies\|test\|script"` | 40 results from 101 detectors on 124 contracts, the six detectors and counts triaged at `ec440a1b` |
+| `slither-check-upgradeability` against `QuestVoteEnforcerV2Mock`, then `QuestVoteEnforcerV3Mock` | 26 detectors, 2 informational results each, both "needs to be initialized" |
+| `forge fmt --check` | No difference on a line changed since `4b46ed21`; the older lines the record lists still differ |
+| `vm.expectRevert()` with no argument, in `test/` | None |
+| The deploy script under `forge script`, without `--broadcast`, sender `0x…dEaD`, against the public 1155 RPC | `FOUNDRY_CHAIN_ID=13579`, and `--chain 13579`: refused `WrongChain(1155, 13579)`. `ETH_RPC_URL` set, `--chain-id 13579` and no `--rpc-url`: forge 1.7.1 creates no fork, the comparison is skipped, and the vault's code check refuses (`NoCodeAt(0x6E35…Fe7e)`). `EXPECTED_CHAIN_ID=1155` alone: refused `NotAnAtom("SUBDOMAIN_OF_TERM_ID", 0x8231…2eea)`, since the graph is not created yet. Nothing was broadcast |
+| A probe of `vm.envOr(name, bytes32)` in forge 1.7.1 | The default comes back for `""`, `"not-hex"`, `"1"` and `"0x01"` (C-3) |
+| 14 mutants and 3 proofs, on copies | Under "Do the new tests fail for the right reasons" |
+| `forge test --gas-report`, no RPC | Under "Gas" |
+
+### Read against the ADRs
+
+- **A-1 and ADR 0141.** `transactions` refuses in this order: a delay of 7 days or more
+  (`script/RaiseUpgradeDelay.s.sol:102`), an operation pending (`:104`), the salt used (`:105`).
+  `_pendingAmong` (`:187`) asks `isOperationPending`, which OpenZeppelin 5.0.2 answers true for an
+  operation waiting for its timestamp and for one ready: an upgrade scheduled with a delay of a day
+  while the minimum is 0 is refused, as it must be, since `updateDelay` leaves its day as it is.
+  `scheduledOperations` (`:127`) lists each `CallScheduled` id once and refuses logs without the
+  creation's `RoleGranted(DEFAULT_ADMIN_ROLE, timelock, …)` (`:205`), and `logsOf` (`:159`) reads
+  inclusive queries of 100,000 blocks. Every case ADR 0141 names is refused with its own error. No
+  test schedules a pending operation with a delay (C-1), and the residual the ADR accepts in its
+  "Consequences" cannot be checked once the raise lands (C-2). The NatSpec's last sentence
+  (`:17-18`), "From then on every operation the Safe schedules waits the 7 days", holds for the
+  operations scheduled after the raise.
+- **B-1 and ADR 0140.** On a fork, `deploy` first compares `block.chainid` with the RPC's
+  `eth_chainId` (`script/DeployQuestVoteEnforcer.s.sol:187-192`), then checks `expectedChainId`
+  (`:193`), the pins, the chain and the Safe, and broadcasts (`:217`). Without a fork the
+  comparison is skipped, and the vault's code check (`:197`) refuses, since an empty EVM holds no
+  vault: the skip cannot reach the broadcast. `_rpcChainId` (`:348-353`) decodes the answer
+  big-endian. Each direction has its fork test (`test/fork/MainnetLaunch.fork.t.sol:224` and the
+  13579 suite's), and `forge script` refuses `FOUNDRY_CHAIN_ID` and `--chain` on 1155.
+- **B-2 and ADRs 0039, 0121.** Before the hook of each clean vote, the handler's `_stateAllows`
+  answers the checks `beforeHook` makes (`src/QuestVoteEnforcer.sol:554-595`), one for one: the
+  pause; then an own vote always; a delegated vote with its delegate link live, its use flag unset
+  where it has one, a listed admin holding both dates on the default curve, and the window
+  `_validateWindow` bounds (`:761-772`). I found no refusal of a clean vote outside those checks, on
+  the implementation or on `QuestVoteEnforcerV3Mock`. `invariant_EveryVoteTheStateAllowsIsAccepted`
+  (`test/QuestVoteEnforcer.faults.t.sol:787`) requires that none of those votes is refused, and
+  `afterInvariant` (`:794`) asks for an accepted vote only on a path the state opened, as
+  `foundry.toml:27-30` now says.
+- **B-4 and ADRs 0131, 0138.** `test_Deploy_TakesTheSafesSignersInAnyOrder`
+  (`test/fork/MainnetLaunch.fork.t.sol:242`) reorders the real Safe's owners by a removal and an
+  addition, and `test_Deploy_TheNamedAccountCreatesTheThreeContracts` (`:255`) finds the three
+  contracts at the deployer's next three nonces. Each fails on its mutant.
+- **The launch suite and ADR 0139.** After the Safe's graph batch and the pinned deployment, at
+  1155's latest block: a delegated vote counts the Safe's schedule (`:331`) and not an app admin's
+  (`:350`, `NotAnAdmin`); an unscheduled quest is refused (`:363`); an own vote on a quest the graph
+  filed passes (`:378`), and one on a quest not filed is refused `QuestNotInCollection` (`:394`),
+  A-7's case; the Safe pauses and unpauses (`:406`), and no other account can (`:422`); the Safe
+  upgrades through the Timelock at delay 0 and a delegation signed before votes after (`:435`); no
+  other account upgrades (`:465`).
+- **The docs (B-7).** `contracts.mdx` and `environment.mdx` follow the scripts and `.env.example`,
+  and no page outside the ADRs and the records names `DEPLOYER_PRIVATE_KEY` or
+  `ENFORCER_OWNER_ADDRESS`. `contracts.mdx:244`, older than the range, still calls the manifest's
+  four ids "the four atom ids the enforcer pins", where the enforcer pins five atoms and the DAO
+  triple (A-6).
+- **ADR edits (B-6).** `65532757` rewrites the last "Consequences" bullet of ADR 0139, accepted,
+  with no line saying so. ADRs 0138 and 0140 are unchanged in the range, and ADR 0141 was written
+  accepted in `8b7bbbaf` and is unchanged since.
+
+### Do the new tests fail for the right reasons
+
+14 mutants on copies: five of the raise, six of the enforcer's source and three of the deploy
+script; seven are the record's, replayed, and seven are new. Each source mutant ran against the
+unit suite and the fault campaign (seed `0x2a`), each script mutant against its unit suite, then
+its fork suite when the unit suite missed it.
+
+| Mutant | Guards | Result |
+| --- | --- | --- |
+| R1: `_pendingAmong` asks `isOperationReady` (`script/RaiseUpgradeDelay.s.sol:195`) | A-1 | Survives the 13 unit tests and the 4 fork tests. Killed by the reviewer's `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted` ("next call did not revert as expected"), which passes at `384ecdd5` (C-1) |
+| RX1: no `OperationsPending` (the record's) | A-1 | 4 of 13 fail, the half-sent raise with `SaltAlreadyUsed(0x00…00) != OperationsPending([…])`, as recorded |
+| R2: the creation recognized by any role the Timelock grants itself | A-1 | Survives. Only a later operation of the Timelock granting itself another role could then pass for the creation, and nothing schedules one. Not a finding |
+| R3: `logsOf` loops while `first < toBlock` | A-1 | Survives the unit tests, whose harness serves the logs; killed by the fork test `test_LogsOf_ReadsASingleBlock` ("one log: 0 != 1") |
+| RX2: each query ends a block early (the record's) | A-1 | Survives the unit tests; killed by `test_LogsOf_ReadsALogOnTheLastBlockOfAQuery` ("one log: 0 != 1"), as recorded |
+| M1: the enforcer reads the admin's shares on curve 1 (the record's) | A-2 | Killed: the campaign ("dates the admin does not hold on the default curve: 1 != 0"), a handler test and the unit pair |
+| M2: no holding check (the record's) | A-2 | Killed: the campaign's count, 2 handler tests and 4 unit tests |
+| M7: every vote on the DAO domain refused (the record's) | B-2 | Killed: `invariant_EveryVoteTheStateAllowsIsAccepted`, `afterInvariant` and 3 unit tests. At `ec440a1b` it passed the campaign |
+| M8: an own vote held to the delegation window | B-2 | Killed: 11 of the campaign's 17 tests and 9 unit tests |
+| M10: the use flag keyed by the delegation only, not the quest | B-2 | Killed: `invariant_EveryVoteTheStateAllowsIsAccepted` and 2 unit tests |
+| M11: the window refuses its last second | B-2 | Killed: the same invariant and 2 unit tests |
+| D1: no comparison with the RPC's chain id | B-1 | Killed on the 13579 fork (`NoCodeAt(0x6E35…Fe7e) != WrongChain(13579, 1155)`) and on the 1155 fork ("next call did not revert as expected": it deploys) |
+| D2: the Safe's signers compared in order (the record's) | B-4 | Killed by `test_Deploy_TakesTheSafesSignersInAnyOrder` (`SafeSignersDiffer`) |
+| D3: `vm.startBroadcast()` with no account (the record's) | B-4 | Killed by `test_Deploy_TheNamedAccountCreatesTheThreeContracts` |
+
+Three proofs on a copy, in a suite that inherits `test/RaiseUpgradeDelay.t.sol`'s, all three
+passing at `384ecdd5`:
+
+- `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted`: the Safe schedules an upgrade with a
+  delay of a day while the minimum is 0; the upgrade is pending and not ready, and `transactions`
+  reverts `OperationsPending([id])`. It fails under R1.
+- `test_Consequence_ARaiseOverAWaitingUpgradeGivesOneDayOfNotice`: the raise sent by hand over that
+  upgrade, as a script under R1 would allow; `getMinDelay()` reads 7 days, and the upgrade executes
+  a day later.
+- `test_Residual_AnUpgradeQueuedBetweenTheTwoTransactionsLandsAtOnce`: the script prints the raise,
+  the Safe sends the schedule, an upgrade is queued at delay 0, the Safe sends the execution;
+  `getMinDelay()` reads 7 days, the script reverts `DelayAlreadyRaised(604800)`, a count of the
+  pending operations whose `CallScheduled` carries a delay under 7 days finds the upgrade in the
+  logs the script already reads, and the upgrade executes at once.
+
+### Threat model (security.md), for this diff
+
+**Reentrancy: clean.** No contract changed. `RaiseUpgradeDelay` makes view calls on the Timelock and
+reads logs with `vm.eth_getLogs`; the deploy script's one new call is `vm.rpc("eth_chainId", "[]")`,
+before any broadcast.
+
+**Access control: unchanged in `src/`, and as ADRs 0131, 0133 and 0139 say on 1155.** The launch
+suite checks at 1155's latest block that the Safe alone pauses and upgrades. The raise script sends
+nothing: the Safe, the Timelock's only proposer, canceller and executor, sends what it prints.
+
+**Integer arithmetic: clean.** `logsOf` adds 100,000 to block numbers, and `_rpcChainId` shifts in
+one byte per byte of the answer, which comes from the RPC forge signs for.
+
+**Input validation: one silent default.** A `TIMELOCK_DEPLOYMENT_BLOCK` after the creation is
+refused, a used salt is refused, and B-1 closes the chain-id path to the 13579 settings on 1155. A
+`RAISE_SALT` forge cannot parse becomes 0 (C-3).
+
+**Front-running / MEV: the raise's residual (C-2).** Only the Safe schedules on the Timelock, and
+the Safe takes one signature of three: an operation one signer schedules at delay 0 after the
+script's last run and before the raise executes stays ready at once after it. ADR 0141 accepts this
+on R-8, a members' view of every queued operation, which is not built, and the script cannot show it
+once the raise lands.
+
+**Signature replay: unchanged.** No new signed payload.
+
+**Oracles / external data: the RPC's logs.** The raise trusts the logs its RPC returns: a node that
+hides a `CallScheduled` hides a pending operation. The signers run it against a node they trust, as
+the record says.
+
+**DoS via unbounded loops: clean.** The loops run off chain: one query per 100,000 blocks, and the
+dedup quadratic in the Timelock's few operations.
+
+**Upgradeability: storage unchanged; the raise's rule holds, with C-1 and C-2.**
+`storage-layout/check.sh` matches, `slither-check-upgradeability` gives the two expected notes
+against both later versions, and a delegation signed before an upgrade votes after it on the 1155
+fork too. ADR 0130's three framework caveats on the manager link bound what any version, a version
+queued under C-2 included, can make a voting account do.
+
+**Events: unchanged.** `src/` emits as before.
+
+### Gas
+
+`src/` is unchanged, and so is the implementation's deployment: 3,424,069 gas and 15,723 bytes in
+the unit suites' report, a runtime of 15,467 bytes, 9,109 under EIP-170. `beforeHook` runs from
+1,502 to 151,493 gas, median 37,100, over 162,946 calls. The Timelock's `schedule` and `execute` run
+up to 57,651 and 68,079 gas in the suites, and `updateDelay` 21,638. `RaiseUpgradeDelay` runs off
+chain.
+
+### Code maturity
+
+Unchanged from the scorecard at `ec440a1b`. Testing stays Moderate (2): the fault campaign now
+judges refusals and passed 41 runs in a row, and the launch's steps run on a fork of 1155, but the
+check that ends the Safe's instant upgrades has no test of its waiting case (C-1). Decentralization
+stays Weak (1) at the launch: one signer of three upgrades at once until the raise, and after it
+until a check shows that no operation scheduled at delay 0 is pending (C-2).
+
+### Findings of this pass
+
+| ID | Severity | Location | Failure scenario | Fix |
+| --- | --- | --- | --- | --- |
+| C-1 | Low | `test/RaiseUpgradeDelay.t.sol` (every pending operation is scheduled with delay 0); `script/RaiseUpgradeDelay.s.sol:187-200` (`_pendingAmong`) | The check is right today: `isOperationPending` counts an operation waiting for its timestamp. But every test schedules its pending operation with no delay, so ready, and R1, which asks `isOperationReady`, passes the 13 unit tests and the 4 fork tests, at 100% coverage. Under it, an upgrade the Safe scheduled with a delay of a day while the minimum is 0 (a signer who wanted members to have a day, or a stolen key that wants the raise to land over it) is not listed, the raise lands, `getMinDelay()` reads 7 days, and the upgrade runs a day later (`test_Consequence_ARaiseOverAWaitingUpgradeGivesOneDayOfNotice`). A refactor that changes the reading passes CI and reopens A-1 | Add the reviewer's `test_RevertWhen_AnUpgradeWaitsADayWhenTheRaiseIsPrinted` to `test/RaiseUpgradeDelay.t.sol`: schedule the upgrade with `1 days` at a minimum of 0, assert it pending and not ready, expect `OperationsPending([id])`. It fails under R1 and passes at `384ecdd5` |
+| C-2 | Low | `script/RaiseUpgradeDelay.s.sol:102` (`DelayAlreadyRaised` first) and `:9-18` (NatSpec); ADR 0141, "Decision" ("sends its two transactions back to back") and "Consequences" (R-8) | The script reads the logs up to the block it runs at, and the Safe sends the schedule and the execution as two transactions. An operation scheduled at delay 0 after the script's last run and before the execution lands, between the two transactions or before them, is ready at once and stays so after the raise. Run again, the script reverts `DelayAlreadyRaised(604800)` before it reads any operation, and nothing else on the branch lists pending operations (R-8 is not built): signers and members read 7 days of notice while an upgrade runs at once, on one signature of three. Proven on a copy: the upgrade queued between the two transactions executes at once after the raise, and its `CallScheduled`, in the logs the script already reads, carries a delay of 0. It takes a signer acting against the others, who already holds every power before the raise, so it gates the raise, not the deployment | Make the script usable after the raise: once the delay is raised, list the pending operations whose `CallScheduled` delay is under `RAISED_DELAY` and refuse while one exists, naming each, so that the signers run it right after the execution lands and cancel each one found. Send the schedule and the execution as one Safe batch, as the launch suite describes the Safe's upgrade at delay 0 (`test/fork/MainnetLaunch.fork.t.sol:432-433`), so that nothing lands between them. Record both in a new ADR that amends ADR 0141, which is accepted |
+| C-3 | Info | `script/RaiseUpgradeDelay.s.sol:65` (`vm.envOr("RAISE_SALT", bytes32(0))`); `.env.example:103-105`; `apps/web/content/docs/developers/environment.mdx:91` | In forge 1.7.1 `vm.envOr` returns the default for any value it cannot parse as `bytes32`: empty, `not-hex`, `1`, `0x01` (probe). A salt typed short or in decimal becomes 0 without a refusal. The first raise takes 0 anyway; a later one, after a lowering, is refused `SaltAlreadyUsed(0x00…00)`, which names 0 and not the value typed. It fails closed, and the log prints the salt used | Read the variable as a string and parse it with `vm.parseBytes32` when it is set, which reverts on a malformed value; say in `.env.example` that the salt is 32 bytes in hex |
+| C-4 | Info | `test/QuestVoteEnforcer.faults.t.sol:261-263` (`disableLink`) and `:936-937` (`test_HandlerReplacesADisabledLink`); the record's B-2 row | The comments say a delegate whose link is disabled "signs a new manager link, so its linked delegations vote again through it". Under ADR 0039 a delegation's terms name the delegate link, and its hash covers its terms: once the link is disabled, no delegation naming it votes again, and the owner signs a new delegation naming the new link. The handler draws the delegation's hash and the link apart (`:384`, `:396`), so after a replacement the same hash votes with other terms, a pair the DelegationManager cannot produce. The oracle stays sound, since it reads the use flag per hash as the enforcer keys it | Reword both comments: the owner signs a new delegation naming the delegate's new link, and the handler keeps its hash, which no check depends on |
+
+### The findings of the two earlier passes
+
+| ID | Status at `384ecdd5` |
+| --- | --- |
+| A-1 (Medium) | Fixed for the case it names: the raise refuses while an operation the Safe scheduled is pending when the script runs, waiting or ready, and refuses a half-sent raise, logs that miss the creation and a used salt, each tested on its error. Two gaps remain before the Safe sends the raise: C-1 (the waiting case untested) and C-2 (the residual, unchecked after the raise) |
+| A-2 (Low) | Closed. The campaign counts a delegated vote accepted on dates the admin does not hold on the default curve, and the unit pair pins the curve's move; M1 and M2 fail on that count |
+| A-3 (Low) | Closed at `4b46ed21` and still: no bare `vm.expectRevert()` in `test/` |
+| A-4 (Low) | Closed at `4b46ed21` and still: the Safe and the MultiVault pinned, unchanged |
+| A-5 (Info) | Open. ADR 0142 (Proposed) answers L-3 in the Safe's schedule script, which redeems the Safe's earlier schedule of a quest, and leaves the enforcer as it is. The L-3 proof still expects `OutsideDelegationWindow` (`test/fork/DelegationManager.fork.t.sol:699`) and stays skipped; once ADR 0142 is accepted it pins today's acceptance. ADR 0142's answer rests on the indexer listing the Safe's earlier schedule, each candidate checked on chain, and on its `--simulate` run |
+| A-6 (Info) | Open: the manifest writer and `1155.json` wait on `feat/dao-domain-core`. `contracts.mdx:244` also calls the manifest's four ids "the four atom ids the enforcer pins" |
+| A-7 (Info) | Closed: on the 1155 fork, an own vote on a quest the graph filed passes, and one on a quest not filed is refused `QuestNotInCollection` (`test/fork/MainnetLaunch.fork.t.sol:378`, `:394`) |
+| B-1 (Low) | Closed. The comparison with the RPC's chain id runs first on a fork, both directions are tested, D1 fails both tests, and `forge script` refuses `FOUNDRY_CHAIN_ID` and `--chain` on 1155. Without a fork nothing reaches the broadcast |
+| B-2 (Low) | Closed. 41 campaigns pass with an empty cache, B-2's seed included, and the new invariant kills M7, M8, M10 and M11. The wording of one comment: C-4 |
+| B-3 (Info) | Open. The record sends it to "the runbook", and no runbook is on the branch: the comparison of the graph script's `DAO_TERM_ID` and `SUBDOMAIN_OF_TERM_ID` with the pins is written in this file only. It still fails closed |
+| B-4 (Info) | Closed: D2 and D3 each fail their test |
+| B-5 (Info) | Documented: `.env.example` and `contracts.mdx:158` say one file at a time. The record's combined coverage runs both `test_Run_*` in one invocation, which `--threads 1` makes safe |
+| B-6 (Info) | Open, and recurred: `65532757` rewrites ADR 0139's last "Consequences" bullet in place, with no "Amended by" line |
+| B-7 (Info) | Closed: both pages follow the scripts and `.env.example`, and only ADRs and records name the retired variables |
+
+Unchanged from earlier passes: L-3 and I-1 with their skipped proofs, the offsets' range check,
+F-4, F-5 and R-8; U-5 is half met, as the record says.
+
+### Verdict
+
+**PASS** for the deployment of 2026-12-28. `src/` is the code the earlier passes read, the deploy
+script refuses an EVM chain id that is not the RPC's, so the 1155 pins hold, and every fix fails a
+test on its mutant. C-1 and C-2 are in the raise, which follows the deployment: before the Safe
+sends it, add the waiting case's test, and give the script a check that runs once the raise lands,
+or accept the residual again in a new ADR. C-3 and C-4 change no behavior. Mainnet still needs the
+Safe's graph batch first (the script refuses before it, `NotAnAtom`), B-3's comparison before the
+Safe signs that batch, and the user's confirmation in the session.
