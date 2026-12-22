@@ -69,16 +69,22 @@ The setup of 2026-12-15 created the ontology, the two quests and the values, wit
 (Mainnet state, below). The enforcer goes to 1155 in the steps that follow. The lead developer
 signs every write on 1155: the Safe's batches in the Safe's interface, the deployment in the
 browser wallet. No script sends anything on 1155 (ADR 0138). Each batch is simulated as the Safe
-on a local anvil fork of 1155 before it is signed. The scripts of `packages/core` come with
-`feat/dao-domain-core`.
+on a local anvil fork of 1155 before it is signed.
 
-1. **Fund the Safe** `0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658` with what the two batches below
-   print as their total.
-2. **The graph.** With no manifest on 1155 yet, the script takes the three atoms the deploy script
-   pins, and the app's admins, whose scheduled quests it files with their `is subdomain of` claim.
-   Both mainnet quests are scheduled by `0x868fE5943fc9F1f515b72601951eFA20B693Daf0`;
-   `0xf5004d3895b96c4371BB5773732c13ADCB746a19` also holds their dates, an address to identify
-   with Jérémy.
+Until both branches are merged, the steps use two checkouts:
+
+- one of `feat/enforcer-v2`, clean and at its pushed head, for the contracts: steps 3 and 4 and
+  the raise. The broadcast record keeps the commit it deployed from (ADR 0118);
+- one of `feat/dao-domain-core` for the scripts of `packages/core`: steps 2, 5 and 6. Its
+  `contracts/` holds the previous enforcer, so nothing is deployed from it.
+
+1. **Fund the Safe** `0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658`: before step 2 with the total the
+   graph script prints for its batch, and before step 6 with the total the schedule script prints.
+2. **The graph**, from the `feat/dao-domain-core` checkout. With no manifest on 1155 yet, the
+   script takes the three atoms the deploy script pins, and the app's admins, whose scheduled
+   quests it files with their `is subdomain of` claim. Both mainnet quests are scheduled by
+   `0x868fE5943fc9F1f515b72601951eFA20B693Daf0`; `0xf5004d3895b96c4371BB5773732c13ADCB746a19` also
+   holds their dates, an address to identify with Jérémy.
 
    ```sh
    cd packages/core && bun --env-file=<the app's .env> scripts/setup-enforcer-graph.ts --chain 1155 \
@@ -93,7 +99,7 @@ on a local anvil fork of 1155 before it is signed. The scripts of `packages/core
    `0x4fc0ee92eced8378da061ab16b75a89e2de5d801b1978ca809eaedb700d0c6e4` and
    `0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea`. The Safe imports
    `graph.json` in its Transaction Builder and executes it.
-3. **The deployment.**
+3. **The deployment**, from the `feat/enforcer-v2` checkout.
 
    ```sh
    cd contracts && EXPECTED_CHAIN_ID=1155 forge script script/DeployQuestVoteEnforcer.s.sol \
@@ -101,20 +107,47 @@ on a local anvil fork of 1155 before it is signed. The scripts of `packages/core
    ```
 
    This simulates and prints the log. It must read "chain id 1155" and "settings: pinned for 1155
-   in the script", and list the Safe's three signers and no module. Then the same with
-   `--browser --broadcast --slow`, signed in the browser wallet.
-4. **The explorer.** The implementation, the Timelock and the proxy are verified on
-   https://explorer.intuition.systems, and each verification is confirmed through its API
-   (`/api/v2/smart-contracts/<address>`, `is_verified: true`).
-5. **The manifest.** `cd packages/core && bun scripts/write-enforcer-manifest.ts --chain 1155`
-   reads the broadcast record and the chain, prints the manifest, and stops on any difference
+   in the script", and list the Safe's three signers and no module. Then the broadcast, signed in
+   the browser wallet:
+
+   ```sh
+   cd contracts && EXPECTED_CHAIN_ID=1155 forge script script/DeployQuestVoteEnforcer.s.sol \
+     --rpc-url https://rpc.intuition.systems/http --sender 0xc634457aD68b037E2D5aA1C10c3930d7e4E2d551 \
+     --browser --broadcast --slow \
+     --verify --verifier blockscout --verifier-url https://intuition.edge.calderaexplorer.xyz/api/
+   ```
+
+   Forge writes the record to `contracts/broadcast/DeployQuestVoteEnforcer.s.sol/1155/run-latest.json`.
+4. **The explorer.** `explorer.intuition.systems` redirects to `intuition.edge.calderaexplorer.xyz`,
+   whose API follows Etherscan's and has no Blockscout `/api/v2`. Step 3's `--verify` sends the
+   implementation, the Timelock and the proxy there. Each is verified when
+   `https://intuition.edge.calderaexplorer.xyz/api?module=contract&action=getsourcecode&address=<address>`
+   gives its name in `ContractName` and its ABI, not "Contract source code not verified". A
+   contract left unverified is sent again from the same checkout:
+
+   ```sh
+   cd contracts && forge verify-contract <address> <QuestVoteEnforcer|TimelockController|ERC1967Proxy> \
+     --chain 1155 --verifier blockscout --verifier-url https://intuition.edge.calderaexplorer.xyz/api/ \
+     --guess-constructor-args --rpc-url https://rpc.intuition.systems/http
+   ```
+
+   Not rehearsed. On 2026-12-22 the API answered its verification actions, and showed none of the
+   MultiVault, its implementation, the Safe's singleton or the `DelegationManager` as verified.
+5. **The manifest**, from the `feat/dao-domain-core` checkout:
+
+   ```sh
+   cd packages/core && bun scripts/write-enforcer-manifest.ts --chain 1155 \
+     --broadcast <the feat/enforcer-v2 checkout>/contracts/broadcast/DeployQuestVoteEnforcer.s.sol/1155/run-latest.json
+   ```
+
+   It reads the broadcast record and the chain, prints the manifest, and stops on any difference
    from the deployment the script makes. Before `--write`, its `hasVotingAccountId` and
    `hasDelegationManagerId` must be the two predicates the graph batch created, which it finds on
    the indexer by their labels. It names no `publisher`, since no earlier manifest of 1155 holds
    one, so the app shares delegations from the owner's wallet. `--write` writes
    `packages/core/deployments/1155.json`; its `timelockBlock` goes into
-   `TIMELOCK_DEPLOYMENT_BLOCK` for the raise. The app's `VITE_QUEST_ADMINS` includes the Safe.
-6. **The Safe schedules a quest.**
+   `TIMELOCK_DEPLOYMENT_BLOCK` for the raise.
+6. **The Safe schedules a quest**, from the `feat/dao-domain-core` checkout.
 
    ```sh
    cd packages/core && bun scripts/schedule-quest-as-safe.ts --chain 1155 --enforcer <the proxy> \
@@ -124,20 +157,23 @@ on a local anvil fork of 1155 before it is signed. The scripts of `packages/core
 
    Then the same with `--simulate --rpc <a local anvil fork of 1155>`, then the Safe signs
    `schedule.json`.
-7. **The votes**, from small amounts (issue #102): an own vote at any time; a delegated vote only
-   inside the quest's window, for the quest of 2026-12-28 to 2027-01-03 from 2026-12-31
-   00:00:00 UTC to 2027-01-02 23:59:59 UTC.
+7. **The votes**, from small amounts (issue #102), through an app that reads `1155.json` and holds
+   the app side of `feat/dao-domain-core`, with the Safe in `VITE_QUEST_ADMINS`. That app is either
+   a local one run from that checkout (`bun dev`), or the deployed one once the branch reaches
+   `main` through `dev`, a merge the lead developer and Jérémy decide; Coolify deploys `main`. An
+   own vote counts at any time. A delegated vote counts only inside the quest's window: for the
+   quest of 2026-12-28 to 2027-01-03, from 2026-12-31 00:00:00 UTC to 2027-01-02 23:59:59 UTC.
 
 After the launch, the Safe raises the Timelock's delay to 7 days with the two transactions
-`contracts/script/RaiseUpgradeDelay.s.sol` prints (ADRs 0132, 0141). Finding C-2 of
-`contracts/SECURITY_REVIEW.md` is open before it.
+`contracts/script/RaiseUpgradeDelay.s.sol` prints, run from the `feat/enforcer-v2` checkout (ADRs
+0132, 0141). Finding C-2 of `contracts/SECURITY_REVIEW.md` is open before it.
 
 Rehearsed on a local fork of 1155, the Safe and the lead developer's wallet impersonated: step 2;
-step 3 broadcast with `--unlocked` in place of `--browser`; step 5 without `--write`, on that
-broadcast record; step 6 on the deployment step 3 made. The votes, the pause and the upgrade run in
+step 3 broadcast with `--unlocked` in place of `--browser` and without `--slow`, so anvil mined the
+Timelock and the proxy in one block; step 5 without `--write`, on that broadcast record; step 6 on
+the deployment step 3 made. The votes, the pause and the upgrade run in
 `contracts/test/fork/MainnetLaunch.fork.t.sol`. Not rehearsed: the browser wallet's signatures,
-the import of a batch file in the Safe's interface, and the explorer's verification on 1155.
-
+`--slow`, the import of a batch file in the Safe's interface, and step 4.
 ## Open
 
 - **Decided by ADR 0134**: the predicates between levels. `is domain of` links the quests to the
@@ -159,5 +195,6 @@ Sent from account 1 (`0x868f…Daf0`) with `setup-mainnet.ts --send`, 12 transac
   `(quest, best of, Intuition.box Quest)`, schedules held by account 1, reward $250 (125/75/50).
 - The 20 values, `(value, is value of, intuition.box)`, 0.01 TRUST FOR each.
 
-The quests stay under `Intuition.box Quest` (ADR 0123): their `(quest, best of, Intuition.box
-Quest)` claims are the collection check of every vote, and need no new claim.
+The quests stay under `Intuition.box Quest` (ADR 0123). A vote on one counts once its
+`(quest, is subdomain of, Intuition.box Quest)` claim exists (ADR 0134), which the Safe's graph
+batch creates for the quests the app's admins scheduled (Mainnet launch, step 2).
