@@ -69,7 +69,8 @@ contract QuestVoteEnforcer is
 
     /// @notice A redeemer's witness for one schedule triple `(quest, starts_on | ends_on, atom)`.
     /// @param timestamp The timestamp atom's data: a unix time as decimal text (spec ADR 0002).
-    /// @param admin A listed admin holding shares on the schedule triple.
+    /// @param admin A listed admin holding shares on the schedule triple: the same admin for both
+    ///        dates of a vote (spec ADR 0121).
     struct ScheduleWitness {
         bytes timestamp;
         address admin;
@@ -79,7 +80,8 @@ contract QuestVoteEnforcer is
     /// @param questId The quest atom id.
     /// @param entryIds The entry atom behind each term id of the execution, in order.
     /// @param startsOn The `starts_on` witness; ignored on the owner's path and on an own vote.
-    /// @param endsOn The `ends_on` witness; ignored on the owner's path and on an own vote.
+    /// @param endsOn The `ends_on` witness, naming the start's admin (spec ADR 0121); ignored on the
+    ///        owner's path and on an own vote.
     struct Args {
         bytes32 questId;
         bytes32[] entryIds;
@@ -188,6 +190,9 @@ contract QuestVoteEnforcer is
     error NotAnAdmin(address account);
     /// @notice The listed admin holds no shares on the schedule triple, on the default curve.
     error ScheduleNotHeld(bytes32 tripleId, address admin);
+    /// @notice The two schedule witnesses name two accounts: both dates of a delegated vote come
+    ///         from one admin (spec ADR 0121).
+    error ScheduleAdminsDiffer(address startsOnAdmin, address endsOnAdmin);
     /// @notice A delegated execution runs outside `[start + DELEGATE_OPENS, end - DELEGATE_CLOSES]`.
     error OutsideDelegationWindow(bytes32 questId, uint256 start, uint256 end, uint256 timestamp);
     /// @notice The delegation was already used on this quest (spec ADR 0004).
@@ -473,9 +478,10 @@ contract QuestVoteEnforcer is
     ///      spec ADR 0005 order: 1. single default mode, MultiVault target, vote
     ///      selector, receiver == wallet, 1..32 terms; 5a (delegated). deposit only, cap, default
     ///      curve; 2. each term id is `(entry, best of, quest)` or its counter-triple; 3. the quest
-    ///      is in the collection and the domain; 4. the owner stops here; 5b. the schedule and the
-    ///      window; 5c. the delegation is unused on the quest, then marked used. External calls are
-    ///      view calls to the MultiVault of the settings and to the caller; the one write follows them.
+    ///      is in the collection and the domain; 4. the owner stops here; 5b. one admin's schedule
+    ///      (both witnesses name the same admin, spec ADR 0121) and the window; 5c. the delegation
+    ///      is unused on the quest, then marked used. External calls are view calls to the
+    ///      MultiVault of the settings and to the caller; the one write follows them.
     ///      A manager link (spec ADR 0033) must come from the wallet's voting account. Redeemed by the
     ///      delegation manager it names, it is the owner's own vote: deposits only, no window, cap or
     ///      flag. Redeemed by anyone else, it checks as a delegated link but sets no flag: the
@@ -691,10 +697,15 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 5b: both schedule triples count, and `start + DELEGATE_OPENS <= now <=
-    ///      end - DELEGATE_CLOSES`, written without subtraction so an early end cannot underflow.
-    ///      `block.timestamp`, never `block.number` (spec ADR 0002).
+    /// @dev Check 5b, in this order: both witnesses name one admin (spec ADR 0121), compared before
+    ///      anything is read, so a window is always one admin's start and that admin's end; then
+    ///      the start's schedule triple counts, then the end's (`_scheduleDate`); then
+    ///      `start + DELEGATE_OPENS <= now <= end - DELEGATE_CLOSES`, written without subtraction so
+    ///      an early end cannot underflow. `block.timestamp`, never `block.number` (spec ADR 0002).
     function _validateWindow(Args memory _args, uint256 _defaultCurveId) private view {
+        if (_args.startsOn.admin != _args.endsOn.admin) {
+            revert ScheduleAdminsDiffer(_args.startsOn.admin, _args.endsOn.admin);
+        }
         QuestVoteEnforcerStorage storage $ = _getStorage();
         uint256 start_ = _scheduleDate(_args.questId, $.startsOnId, _args.startsOn, _defaultCurveId);
         uint256 end_ = _scheduleDate(_args.questId, $.endsOnId, _args.endsOn, _defaultCurveId);

@@ -1357,20 +1357,23 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// A schedule held by an account that is not listed does not count, whoever created it.
     function test_RevertWhen_ScheduleHolderIsNotAListedAdmin() public {
         _toWindow();
         _schedule(quest, START, END, stranger);
-        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, stranger), _witness(END, admin));
+        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, stranger), _witness(END, stranger));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, stranger));
         _hook(_terms(), args, exec, delegate);
     }
 
+    /// An unlisted account named for the end date only is refused before either date is read:
+    /// both dates come from one admin (ADR 0121).
     function test_RevertWhen_EndsOnHolderIsNotAListedAdmin() public {
         _toWindow();
         bytes memory args = _argsFull(quest, _one(entryA), _witness(START, admin), _witness(END, stranger));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, stranger));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, stranger));
         _hook(_terms(), args, exec, delegate);
     }
 
@@ -1380,10 +1383,21 @@ contract QuestVoteEnforcerTest is Test {
         vm.prank(enforcerOwner);
         enforcer.setAdmin(otherAdmin, true);
         bytes32 triple = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
-        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, otherAdmin), _witness(END, admin));
+        bytes memory args = _argsFull(quest, _one(entryA), _witness(START, otherAdmin), _witness(END, otherAdmin));
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, triple, otherAdmin));
         _hook(_terms(), args, exec, delegate);
+    }
+
+    /// The end date is checked as the start is: the admin who holds the start but not the end
+    /// does not open the window.
+    function test_RevertWhen_AdminHoldsTheStartButNotTheEnd() public {
+        _toWindow();
+        bytes32 triple = vault.calculateTripleId(quest, endsOn, vault.calculateAtomId(bytes(vm.toString(END))));
+        vault.setShares(admin, triple, CURVE_ID, 0);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, triple, admin));
+        _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
     /// Shares on a non-default curve do not count (SECURITY_REVIEW.md).
@@ -1405,6 +1419,130 @@ contract QuestVoteEnforcerTest is Test {
         bytes memory exec = _deposit(wallet, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, admin));
         _hook(_terms(), _args(quest, entryA), exec, delegate);
+    }
+
+    ////////////////////////////// Check 5: delegated, one admin's schedule (ADR 0121) //////////////////////////////
+
+    /// Lists `who` if needed and has it hold `[start, end]` of `quest`.
+    function _adminSchedules(address who, uint256 start, uint256 end) internal {
+        if (!enforcer.isAdmin(who)) {
+            vm.prank(enforcerOwner);
+            enforcer.setAdmin(who, true);
+        }
+        _schedule(quest, start, end, who);
+    }
+
+    /// Args for a delegated vote on `quest` whose start is `startsOnAdmin`'s and whose end is
+    /// `endsOnAdmin`'s.
+    function _argsBy(uint256 start, address startsOnAdmin, uint256 end, address endsOnAdmin)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return _argsFull(quest, _one(entryA), _witness(start, startsOnAdmin), _witness(end, endsOnAdmin));
+    }
+
+    /// Two listed admins who each hold the whole schedule cannot lend each other a date.
+    function test_RevertWhen_ScheduleWitnessesNameTwoAdmins() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, otherAdmin));
+        _hook(_terms(), _argsBy(START, admin, END, otherAdmin), exec, delegate);
+    }
+
+    function test_RevertWhen_ScheduleWitnessesNameTwoAdminsTheOtherWayRound() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, otherAdmin, admin));
+        _hook(_terms(), _argsBy(START, otherAdmin, END, admin), exec, delegate);
+    }
+
+    /// Either admin's own pair opens the window, once per delegation and quest.
+    function test_Delegate_VotesOnEitherAdminsOwnPair() public {
+        _toWindow();
+        _adminSchedules(otherAdmin, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        _hook(_terms(), _argsBy(START, admin, END, admin), exec, delegate);
+        _hookAs(manager, OTHER_HASH, _terms(), _argsBy(START, otherAdmin, END, otherAdmin), exec, delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+        assertTrue(enforcer.isUsed(manager, OTHER_HASH, quest));
+    }
+
+    /// The finding the rule closes (PR #83): one admin's start and another admin's later end would
+    /// open a window that neither admin set. Here the time is outside both admins' windows and
+    /// inside the mixed one.
+    function test_RevertWhen_TwoAdminsDatesWouldOpenAWindowNeitherSet() public {
+        uint256 laterStart = START + 10 days;
+        uint256 laterEnd = START + 20 days;
+        _adminSchedules(otherAdmin, laterStart, laterEnd);
+        uint256 t = END + 1 days;
+        assertTrue(t > END - CLOSES && t < laterStart + OPENS, "not outside both windows");
+        assertTrue(t >= START + OPENS && t <= laterEnd - CLOSES, "not inside the mixed window");
+        vm.warp(t);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, t));
+        _hook(_terms(), _argsBy(START, admin, END, admin), exec, delegate);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, laterStart, laterEnd, t)
+        );
+        _hook(_terms(), _argsBy(laterStart, otherAdmin, laterEnd, otherAdmin), exec, delegate);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, otherAdmin));
+        _hook(_terms(), _argsBy(START, admin, laterEnd, otherAdmin), exec, delegate);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// Two different accounts are refused before either date is read: listed or not, holding or
+    /// not, whatever the witnessed text.
+    function testFuzz_RevertWhen_ScheduleWitnessesNameTwoAccounts(
+        address startsOnAdmin,
+        address endsOnAdmin,
+        bytes memory startText,
+        bytes memory endText
+    ) public {
+        vm.assume(startsOnAdmin != endsOnAdmin);
+        _toWindow();
+        QuestVoteEnforcer.ScheduleWitness memory s =
+            QuestVoteEnforcer.ScheduleWitness({timestamp: startText, admin: startsOnAdmin});
+        QuestVoteEnforcer.ScheduleWitness memory e =
+            QuestVoteEnforcer.ScheduleWitness({timestamp: endText, admin: endsOnAdmin});
+        bytes memory args = _argsFull(quest, _one(entryA), s, e);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, startsOnAdmin, endsOnAdmin)
+        );
+        _hook(_terms(), args, exec, delegate);
+    }
+
+    /// For any two listed admins who each hold the whole schedule, a delegated vote passes exactly
+    /// when both witnesses name the same one.
+    function testFuzz_Delegate_OneAdminsPairPassesTwoAdminsRevert(address first, address second, bool same) public {
+        vm.assume(first != address(0) && second != address(0));
+        if (same) second = first;
+        _toWindow();
+        _adminSchedules(first, START, END);
+        _adminSchedules(second, START, END);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        if (first != second) {
+            vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, first, second));
+        }
+        _hook(_terms(), _argsBy(START, first, END, second), exec, delegate);
+        assertEq(enforcer.isUsed(manager, HASH, quest), first == second);
+    }
+
+    /// The owner's path reads no witness: two admins' dates, outside the window, change nothing.
+    function test_Owner_IgnoresWitnessesFromTwoAdmins() public {
+        bytes memory args = _argsBy(START, admin, END, stranger);
+        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), wallet);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// An own vote through the manager link reads no witness either (spec ADR 0033).
+    function test_OwnVote_IgnoresWitnessesFromTwoAdmins() public {
+        bytes memory args = _argsBy(START, admin, END, stranger);
+        _hookLink(_managerTerms(collection, CAP), args, _deposit(wallet, tripleA, STAKE), va, dm);
+        assertFalse(enforcer.isUsed(manager, HASH, quest));
     }
 
     ////////////////////////////// Check 5: delegated, the window //////////////////////////////

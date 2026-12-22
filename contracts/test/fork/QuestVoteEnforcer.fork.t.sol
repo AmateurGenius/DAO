@@ -896,27 +896,52 @@ contract QuestVoteEnforcerForkTest is Test {
 
     ////////////////////////////// Schedule authority (ADR 0002) //////////////////////////////
 
+    /// Args on `quest`/`entry1` whose start is `startsOnAdmin`'s and whose end is `endsOnAdmin`'s.
+    function _argsBy(uint256 s, address startsOnAdmin, uint256 e, address endsOnAdmin)
+        internal
+        view
+        returns (bytes memory)
+    {
+        bytes32[] memory entries = new bytes32[](1);
+        entries[0] = entry1;
+        return abi.encode(
+            QuestVoteEnforcer.Args({
+                questId: quest,
+                entryIds: entries,
+                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(s)), admin: startsOnAdmin}),
+                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(e)), admin: endsOnAdmin})
+            })
+        );
+    }
+
     /// A schedule written and held by someone who is not a listed admin does not count.
     function test_Fork_RevertWhen_ScheduleIsHeldByAnUnlistedAccount() public {
         address impostor = makeAddr("impostor");
         uint256 fakeStart = start - 1 hours;
-        _dateBy(impostor, quest, STARTS_ON, fakeStart);
+        _scheduleBy(impostor, quest, fakeStart, end);
         vm.warp(fakeStart + OPENS);
-        Delegation[] memory chain = _chain1(_aToB());
-        bytes32[] memory entries = new bytes32[](1);
-        entries[0] = entry1;
-        bytes memory args = abi.encode(
-            QuestVoteEnforcer.Args({
-                questId: quest,
-                entryIds: entries,
-                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(fakeStart)), admin: impostor}),
-                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(end)), admin: admin})
-            })
-        );
-        bytes memory context = _context(chain, args);
+        bytes memory context = _context(_chain1(_aToB()), _argsBy(fakeStart, impostor, end, impostor));
         bytes memory exec = _depositExec(walletA, triple1, VOTE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, impostor));
         _redeemMany(walletB, _asList(context), _asList(exec));
+    }
+
+    /// Both dates come from one admin (spec ADR 0121): a second listed admin who holds the same
+    /// schedule cannot lend the first its end date, and votes on its own pair.
+    function test_Fork_RevertWhen_ScheduleWitnessesComeFromTwoAdmins() public {
+        address admin2 = makeAddr("questAdmin2");
+        vm.prank(coFounder);
+        enforcer.setAdmin(admin2, true);
+        _scheduleBy(admin2, quest, start, end);
+        _toWindow();
+        bytes memory exec = _depositExec(walletA, triple1, VOTE);
+        bytes memory mixed = _context(_chain1(_aToB()), _argsBy(start, admin, end, admin2));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleAdminsDiffer.selector, admin, admin2));
+        _redeemMany(walletB, _asList(mixed), _asList(exec));
+
+        uint256 before = VAULT.getShares(walletA, triple1, curveId);
+        _redeemMany(walletB, _asList(_context(_chain1(_aToB()), _argsBy(start, admin2, end, admin2))), _asList(exec));
+        assertGt(VAULT.getShares(walletA, triple1, curveId), before, "admin2's own pair did not vote");
     }
 
     /// A listed admin who created the schedule triple with the bare triple cost holds no shares
