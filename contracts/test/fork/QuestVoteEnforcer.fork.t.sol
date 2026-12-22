@@ -90,7 +90,6 @@ contract QuestVoteEnforcerForkTest is Test {
     bytes32 internal triple2;
     bytes32 internal quest2Triple;
 
-    address internal coFounder;
     address internal safe;
     address internal admin;
     address internal walletA;
@@ -143,9 +142,8 @@ contract QuestVoteEnforcerForkTest is Test {
         subdomainOf = _atom(fixtures, "quest-vote-enforcer-fork-fixture: is subdomain of");
 
         // The enforcer as the deploy script builds it on testnet, with the Timelock at the 7 days
-        // the Safe raises it to (spec ADR 0132): the Safe proposes and executes through it and is
-        // the pauser; account 1 is a listed admin.
-        coFounder = makeAddr("coFounder");
+        // the Safe raises it to (spec ADR 0132): the Safe proposes and executes through it, is the
+        // pauser and keeps the admin list (spec ADR 0133); account 1 is a listed admin.
         safe = makeAddr("safe");
         admin = makeAddr("questAdmin1");
         address[] memory admins = new address[](1);
@@ -167,7 +165,7 @@ contract QuestVoteEnforcerForkTest is Test {
                 delegateOpens: OPENS,
                 delegateCloses: CLOSES
             }),
-            coFounder,
+            safe,
             address(timelock),
             safe,
             admins
@@ -446,7 +444,7 @@ contract QuestVoteEnforcerForkTest is Test {
 
     function test_Fork_Setup() public view {
         assertEq(address(enforcer.MULTI_VAULT()), address(VAULT));
-        assertEq(enforcer.owner(), coFounder);
+        assertEq(enforcer.owner(), safe, "the Safe does not keep the admin list");
         assertTrue(enforcer.isAdmin(admin));
         assertEq(HybridDeleGator(payable(vaA)).owner(), walletA);
         bytes32 startTriple = VAULT.calculateTripleId(quest, STARTS_ON, VAULT.calculateAtomId(bytes(vm.toString(start))));
@@ -1030,7 +1028,7 @@ contract QuestVoteEnforcerForkTest is Test {
     /// schedule cannot lend the first its end date, and votes on its own pair.
     function test_Fork_RevertWhen_ScheduleWitnessesComeFromTwoAdmins() public {
         address admin2 = makeAddr("questAdmin2");
-        vm.prank(coFounder);
+        vm.prank(safe);
         enforcer.setAdmin(admin2, true);
         _scheduleBy(admin2, quest, start, end);
         _toWindow();
@@ -1063,7 +1061,7 @@ contract QuestVoteEnforcerForkTest is Test {
 
     /// Delisting the admin withdraws its schedules from the next vote on.
     function test_Fork_RevertWhen_ScheduleAdminIsDelisted() public {
-        vm.prank(coFounder);
+        vm.prank(safe);
         enforcer.setAdmin(admin, false);
         _toWindow();
         Delegation[] memory chain = _chain1(_aToB());

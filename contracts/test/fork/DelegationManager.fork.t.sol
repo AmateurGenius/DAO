@@ -150,7 +150,7 @@ contract DelegationManagerForkTest is Test {
                 delegateOpens: OPENS,
                 delegateCloses: CLOSES
             }),
-            makeAddr("coFounder"),
+            makeAddr("safe"),
             makeAddr("timelock"),
             makeAddr("safe"),
             admins

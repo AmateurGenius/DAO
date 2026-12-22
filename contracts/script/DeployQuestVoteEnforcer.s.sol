@@ -9,22 +9,33 @@ import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationMa
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 
-/// @notice The two views of a Safe v1.4.1 the script reads on mainnet.
+/// @notice The views of a Safe 1.3.0, the DAO's (spec ADR 0131), the script reads on mainnet.
 interface ISafe {
     /// @notice The number of signatures a Safe transaction needs.
     /// @return threshold The Safe's threshold.
     function getThreshold() external view returns (uint256 threshold);
 
-    /// @notice The Safe's signers, which Safe calls its owners.
+    /// @notice The Safe's signers, which Safe calls its owners. A Safe never lists one twice.
     /// @return owners The signers' addresses.
     function getOwners() external view returns (address[] memory owners);
+
+    /// @notice A page of the modules enabled on the Safe; each executes through it with no signature.
+    /// @param start `address(0x1)` for the first page, else the module to start after.
+    /// @param pageSize The most modules to return.
+    /// @return array The page's modules.
+    /// @return next Where the next page starts, `address(0x1)` at the end.
+    function getModulesPaginated(address start, uint256 pageSize)
+        external
+        view
+        returns (address[] memory array, address next);
 }
 
 /// @notice Deploys `QuestVoteEnforcer` behind its proxy and its Timelock (spec ADRs 0005, 0008,
 ///         0110, 0119), in three transactions: the implementation; a `TimelockController` whose
 ///         delay starts at 0 (spec ADR 0132), whose only proposer, canceller and executor is the
 ///         DAO's Safe and which administers itself; then the ERC-1967 proxy, whose deployment runs `initialize`, so
-///         nobody can initialize it first. The Safe is also the pauser. Every key, address and term
+///         nobody can initialize it first. The Safe is also the pauser, and the owner who keeps the
+///         admin list (spec ADR 0133). Every key, address and term
 ///         id comes from the environment (`contracts/.env.example`); a missing variable or a failed
 ///         guard stops the script before anything is broadcast, since forge simulates every
 ///         transaction first. The six terms must already exist on the vault: no id is invented
@@ -54,8 +65,10 @@ contract DeployQuestVoteEnforcer is Script {
     /// @notice `SAFE_ADDRESS` on mainnet is a wallet upgraded with EIP-7702, whatever its delegate
     ///         answers, or holds code that does not answer `getThreshold()` as a Safe does.
     error NotASafe(address account);
-    /// @notice `SAFE_ADDRESS` on mainnet is a Safe that fewer than `MIN_SAFE_THRESHOLD` signers drive.
-    error SafeThresholdTooLow(address safe, uint256 threshold);
+    /// @notice `SAFE_ADDRESS` on mainnet has other signers than `SAFE_SIGNER_ADDRESSES` (spec ADR 0131).
+    error SafeSignersDiffer(address safe, address[] expected, address[] signers);
+    /// @notice `SAFE_ADDRESS` on mainnet has a module enabled, which acts through it with no signature.
+    error SafeHasModule(address safe, address module);
 
     /// @notice `DELEGATE_OPENS` on every chain (spec ADR 0008).
     uint64 public constant DELEGATE_OPENS = 3 days;
@@ -70,9 +83,14 @@ contract DeployQuestVoteEnforcer is Script {
     address public constant DELEGATION_MANAGER = 0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3;
     /// @notice Intuition mainnet, where the Safe must be a deployed Safe (spec ADR 0119).
     uint256 public constant MAINNET_CHAIN_ID = 1155;
-    /// @notice The fewest signatures the mainnet Safe may need: no single wallet pauses or upgrades
-    ///         (spec ADRs 0110, 0119).
-    uint256 public constant MIN_SAFE_THRESHOLD = 2;
+    /// @dev Safe's `SENTINEL_MODULES`: a page of modules starting there is the first.
+    address private constant SENTINEL_MODULES = address(0x1);
+    /// @dev Where a Safe 1.3.0 keeps its singleton (slot 0), its guard
+    ///      (`keccak256("guard_manager.guard.address")`) and its fallback handler
+    ///      (`keccak256("fallback_manager.handler.address")`), read on the DAO's Safe on 2026-12-22.
+    bytes32 private constant SINGLETON_SLOT = bytes32(0);
+    bytes32 private constant GUARD_SLOT = 0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8;
+    bytes32 private constant FALLBACK_HANDLER_SLOT = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5;
     /// @dev `getVaultType` of a triple, as opposed to an atom (0) or a counter-triple (2).
     uint8 private constant VAULT_TYPE_TRIPLE = 1;
 
@@ -96,8 +114,9 @@ contract DeployQuestVoteEnforcer is Script {
             vm.envUint("DEPLOYER_PRIVATE_KEY"),
             vm.envUint("EXPECTED_CHAIN_ID"),
             config,
-            vm.envAddress("ENFORCER_OWNER_ADDRESS"),
             vm.envAddress("SAFE_ADDRESS"),
+            // Testnet has no Safe, so no signer to check: unset, the list is empty, which mainnet refuses.
+            vm.envOr("SAFE_SIGNER_ADDRESSES", ",", new address[](0)),
             vm.envAddress("QUEST_ADMIN_ADDRESSES", ",")
         );
     }
@@ -108,18 +127,19 @@ contract DeployQuestVoteEnforcer is Script {
     /// @param expectedChainId The chain the deployment must land on (13579 or 1155).
     /// @param config The enforcer's settings (`run` sets the offsets and the DelegationManager to the
     ///        constants).
-    /// @param owner The account that keeps the admin list (the co-founder's wallet, spec ADR 0005).
-    /// @param safe The DAO's Safe: the Timelock's proposer, canceller and executor, and the pauser.
-    ///        On mainnet a Safe that at least `MIN_SAFE_THRESHOLD` signers drive; on testnet, which
-    ///        has no Safe, a test wallet (spec ADR 0110).
+    /// @param safe The DAO's Safe: the enforcer's owner, who keeps the admin list (spec ADR 0133), the
+    ///        Timelock's proposer, canceller and executor, and the pauser. On mainnet a Safe whose
+    ///        signers are exactly `safeSigners` and which has no module, at any threshold (spec ADR
+    ///        0131); on testnet, which has no Safe, a test wallet (spec ADR 0110).
+    /// @param safeSigners The Safe's signers, in any order; read on mainnet only.
     /// @param admins The quest admin wallets listed from the start.
     /// @return deployment The contracts deployed.
     function deploy(
         uint256 deployerKey,
         uint256 expectedChainId,
         QuestVoteEnforcer.Config memory config,
-        address owner,
         address safe,
+        address[] memory safeSigners,
         address[] memory admins
     ) public returns (Deployment memory deployment) {
         if (block.chainid != expectedChainId) revert WrongChain(expectedChainId, block.chainid);
@@ -138,9 +158,9 @@ contract DeployQuestVoteEnforcer is Script {
         // Without the framework on this chain, the enforcer would refuse every vote (spec ADR 0122).
         address manager = address(config.delegationManager);
         if (manager.code.length == 0) revert NoCodeAt(manager);
-        // A typo, a wallet or a Safe one signer drives alone would hand the upgrades and the pause
-        // to one key. Testnet has no Safe contracts (spec ADR 0110).
-        if (block.chainid == MAINNET_CHAIN_ID) _checkSafe(safe);
+        // A typo, a wallet, another Safe or a module would hand the admin list, the upgrades and the
+        // pause to someone else. Testnet has no Safe contracts (spec ADR 0110).
+        if (block.chainid == MAINNET_CHAIN_ID) _checkSafe(safe, safeSigners);
 
         address[] memory safes = new address[](1);
         safes[0] = safe;
@@ -149,7 +169,7 @@ contract DeployQuestVoteEnforcer is Script {
         // No admin: the Timelock alone grants roles and changes its delay, through its own delay.
         deployment.timelock = new TimelockController(UPGRADE_DELAY, safes, safes, address(0));
         bytes memory initData =
-            abi.encodeCall(QuestVoteEnforcer.initialize, (config, owner, address(deployment.timelock), safe, admins));
+            abi.encodeCall(QuestVoteEnforcer.initialize, (config, safe, address(deployment.timelock), safe, admins));
         deployment.enforcer =
             QuestVoteEnforcer(address(new ERC1967Proxy(address(deployment.implementation), initData)));
         vm.stopBroadcast();
@@ -166,6 +186,10 @@ contract DeployQuestVoteEnforcer is Script {
             for (uint256 i; i < signers.length; ++i) {
                 console2.log("Safe signer", signers[i]);
             }
+            console2.log("Safe modules: none");
+            console2.log("Safe singleton", _addressAt(safe, SINGLETON_SLOT));
+            console2.log("Safe guard", _addressAt(safe, GUARD_SLOT));
+            console2.log("Safe fallback handler", _addressAt(safe, FALLBACK_HANDLER_SLOT));
         }
         console2.log("pauser", deployment.enforcer.pauser());
         console2.log("DAO id");
@@ -174,7 +198,7 @@ contract DeployQuestVoteEnforcer is Script {
         console2.logBytes32(deployment.enforcer.SUBDOMAIN_OF_ID());
         console2.log("MultiVault", address(vault));
         console2.log("DelegationManager", address(deployment.enforcer.DELEGATION_MANAGER()));
-        console2.log("owner", owner);
+        console2.log("owner (keeps the admin list)", deployment.enforcer.owner());
         for (uint256 i; i < admins.length; ++i) {
             console2.log("admin", admins[i]);
         }
@@ -184,14 +208,38 @@ contract DeployQuestVoteEnforcer is Script {
     ///      delegation designator (`0xef0100` and the delegate's address, 23 bytes), and its own key
     ///      still signs alone whatever the delegate answers. The threshold is read with a low-level
     ///      call, so an account whose code answers nothing, or not one word, is refused with
-    ///      `NotASafe` instead of reverting in the decoder.
-    function _checkSafe(address safe) private view {
+    ///      `NotASafe` instead of reverting in the decoder. Then the signers must be `expected`,
+    ///      whatever the threshold (spec ADR 0131), and no module may be enabled: a module
+    ///      executes through the Safe with no signature (SECURITY_REVIEW F-1).
+    function _checkSafe(address safe, address[] memory expected) private view {
         bytes memory code = safe.code;
         if (code.length == 0) revert NoCodeAt(safe);
         if (code.length == 23 && code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00) revert NotASafe(safe);
         (bool answered, bytes memory answer) = safe.staticcall(abi.encodeCall(ISafe.getThreshold, ()));
         if (!answered || answer.length != 32) revert NotASafe(safe);
-        uint256 threshold = abi.decode(answer, (uint256));
-        if (threshold < MIN_SAFE_THRESHOLD) revert SafeThresholdTooLow(safe, threshold);
+        address[] memory signers = ISafe(safe).getOwners();
+        if (!_sameSigners(signers, expected)) revert SafeSignersDiffer(safe, expected, signers);
+        (address[] memory modules,) = ISafe(safe).getModulesPaginated(SENTINEL_MODULES, 1);
+        if (modules.length != 0) revert SafeHasModule(safe, modules[0]);
+    }
+
+    /// @dev True when `expected` names exactly the Safe's signers, in any order. A Safe never lists
+    ///      a signer twice, so with equal lengths, every signer found in `expected` means the same
+    ///      accounts, each once; a duplicate in `expected` leaves a signer unfound.
+    function _sameSigners(address[] memory signers, address[] memory expected) private pure returns (bool) {
+        if (signers.length != expected.length) return false;
+        for (uint256 i; i < signers.length; ++i) {
+            bool found;
+            for (uint256 j; j < expected.length && !found; ++j) {
+                found = signers[i] == expected[j];
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    /// @dev The address in `slot` of `account`'s storage.
+    function _addressAt(address account, bytes32 slot) private view returns (address) {
+        return address(uint160(uint256(vm.load(account, slot))));
     }
 }

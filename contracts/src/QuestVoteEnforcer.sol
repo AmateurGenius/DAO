@@ -318,7 +318,7 @@ contract QuestVoteEnforcer is
     ///         inside the proxy's deployment so nobody can initialize it first (spec ADRs 0110, 0115).
     /// @param _config The settings; the DAO and the collection must be created terms on the vault,
     ///        and the DelegationManager must hold code.
-    /// @param _owner The account that keeps the admin list (spec ADR 0005).
+    /// @param _owner The account that keeps the admin list: the DAO's Safe (spec ADRs 0005, 0133).
     /// @param _timelock The only account that may upgrade: the `TimelockController` the DAO's Safe
     ///        proposes and executes through, whose delay starts at 0 until the Safe raises it to 7
     ///        days (spec ADR 0132).
