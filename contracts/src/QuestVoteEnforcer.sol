@@ -535,14 +535,15 @@ contract QuestVoteEnforcer is
     ///      every vote deposits only (spec ADR 0129); 5a. the cap (delegated), then the default
     ///      curve, read live, for every vote (spec ADR 0128); 2. each term id is
     ///      `(entry, best of, quest)` or its counter-triple; 3. the quest is one of the quests
-    ///      (`is subdomain of`, spec ADR 0134) and in the domain; an own vote stops here; 5b. one admin's schedule (both witnesses name the
-    ///      same admin, spec ADR 0121) and the window; 5c. the delegation is unused on the quest,
-    ///      then marked used. Check 4, the owner's path, is gone (spec ADR 0129): a redeemer equal
-    ///      to the wallet is delegated. External calls are view calls to the MultiVault and to the
-    ///      DelegationManager of the settings; the one write follows them. A manager link redeemed
-    ///      by the delegation manager it names is the owner's own vote: no window, cap or flag.
-    ///      Redeemed by anyone else, the wallet included, it checks as a delegated link but sets no
-    ///      flag: the delegations the manager signs carry the once-per-quest rule.
+    ///      (`is subdomain of`, spec ADR 0134) and in the domain; an own vote stops here; 5b. one
+    ///      admin's schedule (both witnesses name the same admin, spec ADR 0121) and the window;
+    ///      5c. the delegation is unused on the quest, then marked used. Check 4, the owner's
+    ///      path, is gone (spec ADR 0129): a redeemer equal to the wallet is delegated. External
+    ///      calls are view calls to the MultiVault and to the DelegationManager of the settings;
+    ///      the one write follows them. A manager link redeemed by the delegation manager it names
+    ///      is the owner's own vote: no window, cap or flag. Redeemed by anyone else, the wallet
+    ///      included, it checks as a delegated link but sets no flag: the delegations the manager
+    ///      signs carry the once-per-quest rule.
     /// @param _terms abi-encoded `Terms`, signed by the delegator.
     /// @param _args abi-encoded `Args` from the redeemer; untrusted.
     /// @param _mode The execution mode; only single call type, default exec type.
