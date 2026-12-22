@@ -1,5 +1,9 @@
 # QuestVoteEnforcer security review
 
+> NOTE: the sections up to "The upgradeable enforcer and the DAO level" review the enforcer as it
+> was before spec ADR 0110: no proxy, settings in immutables, two domain levels. Where they
+> differ, that section, at the end, describes the enforcer as it is now.
+
 **Scope:** `src/QuestVoteEnforcer.sol`, `src/interfaces/IMultiVault.sol`,
 `script/DeployQuestVoteEnforcer.s.sol`
 **Date:** 2026-12-06, branch `feat/quest-vote-enforcer` (from `feat/voting-account` `8f67e2f0`)
@@ -1097,9 +1101,15 @@ are as before. No silent write.
   delegated votes and relays. No TRUST moves and no rule changes; a vote from the wallet
   directly keeps working. The Safe alone can unpause.
 - **Queue an upgrade, visible for 7 days.** After the delay, a new implementation can change any
-  rule. Its worst case: a `beforeHook` that accepts everything lets the redeemer of any chain
-  through the enforcer spend the voting account's budget as it likes. Positions already on the
-  wallet are out of reach (the voting account is approved for deposits only).
+  rule. Its worst case is a `beforeHook` that accepts everything: the redeemer of any live chain
+  can then make the voting account execute any call, including calls to itself, which
+  `HybridDeleGator` accepts for `transferOwnership`, `addKey` and its own upgrade
+  (`onlyEntryPointOrSelf`, framework `DeleGatorCore.sol:106-109,526`,
+  `HybridDeleGator.sol:149,242`). Every voting account that has not revoked its manager link can
+  be taken over by a redeemer of one of its chains (its own manager, a delegate, a relay), its
+  budget with it, and, once the auto-refill of ADR 0012 exists, what the refill lets it pull. Positions on the wallet stay out of reach while the voting account is approved
+  for deposits only; one approved for both (as the fork fixture is) could have them redeemed back
+  into TRUST on the wallet, not taken.
 - **Change the Timelock's delay or roles**: only through the Timelock, so also 7 days ahead and
   visible. The one exception is its own roles, which it can renounce at once (`renounceRole`
   needs no delay): paused, then without its roles, the enforcer stays paused for good. That
@@ -1109,6 +1119,11 @@ are as before. No silent write.
   revokes everything (the voting account disables the manager link, which stops every voice
   through it, ADR 0039) or moves the budget out of the voting account to the wallet. The Safe's
   honest signers can cancel while the threshold is theirs.
+- **The 7 days hold only if members see every queued operation**, not only upgrades: every
+  `CallScheduled` of the Timelock, `scheduleBatch` decoded, including `updateDelay` and
+  `grantRole` on the Timelock itself. A queued `updateDelay(0)` is the first half of an upgrade
+  with no delay. ADR 0110's "a queued upgrade" is narrower than this; the app's view needs all of
+  them.
 - **A lost Safe** (threshold out of reach): nobody can unpause or upgrade. The enforcer stays as
   it is; if it was paused, delegated voting through it stops for good, and the way out is a new
   enforcer with new signatures (ADR 0005's posture).
@@ -1132,21 +1147,38 @@ cannot upgrade or pause.
   OpenZeppelin parents keep theirs at their own namespaces (`Ownable` `0x9016…9300`,
   `Ownable2Step` `0x237e…2c00`, `Pausable` `0xcd5e…3300`, `Initializable` `0xf0c5…6a00`). No
   namespace and no ERC-1967 slot falls inside the enforcer's 11 slots, and `CaveatEnforcer`
-  declares no storage. `forge inspect QuestVoteEnforcer storageLayout` lists no variable; the
-  baseline and `storage-layout/check.sh` keep it so, and `test/QuestVoteEnforcer.layout.t.sol`
-  reads every member at its offset (ADR 0118).
+  declares no storage. `forge inspect QuestVoteEnforcer storageLayout` lists no variable, and
+  neither it nor `slither-check-upgradeability` sees inside the struct: a version that swaps
+  `timelock` and `pauser` passes both (contract review, below). `storage-layout/check.sh`
+  therefore diffs two baselines, the sequential layout (empty) and the struct's members with
+  their slots, offsets and types, read through `test/utils/QuestVoteEnforcerLayoutProbe.sol`; the
+  swap fails it, an appended member shows as added lines. `test/QuestVoteEnforcer.layout.t.sol`
+  reads every member at its offset on the proxy (ADR 0118). The V2 mock inherits V1's layout, so
+  the survival tests below cannot catch a layout break; the layout checks do.
 - **Survival.** On a V2 mock (`test/mocks/QuestVoteEnforcerV2Mock.sol`) reached through the
   Timelock: the settings, the Timelock, the pauser, the owner, the pending owner, the admins,
   the pause and the use flags survive; `initialize` cannot run again. On the 13579 fork, with
   the real DelegationManager, a delegation signed and used before the upgrade stays used, and one
   signed before votes after it (`test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter`).
+- **A version's setup.** OpenZeppelin's `reinitializer` has no access control: a version upgraded
+  without its setup in the `upgradeToAndCall` data would let anyone run the setup first and
+  choose its values. The V2 mock's `initializeV2` shows the pattern a version follows, a
+  `reinitializer(2)` that also refuses any caller but the Timelock, run as the data of the
+  scheduled call: it runs there, a stranger is refused (fuzzed), a second run reverts
+  `InvalidInitialization`.
+- **Value.** TRUST sent with an upgrade reverts: `ERC1967NonPayable` with no setup, and
+  `FailedInnerCall` with a setup, which is not payable (both through the real Timelock).
 - **Timelock.** Executing before the 7 days reverts `TimelockUnexpectedOperationState`; a shorter
   delay reverts `TimelockInsufficientDelay`; anyone but the Safe gets
   `AccessControlUnauthorizedAccount` (fuzzed); a cancelled upgrade never lands; the delay changes
   only through the Timelock, after the current delay.
 - **The deploy script** deploys the implementation, the Timelock (admin `address(0)`, the Safe as
   proposer, canceller and executor) and the proxy with its `initialize` call; the deploying key
-  keeps no role (fork test). On 1155 it refuses a Safe address without code (ADR 0119).
+  keeps no role (fork test). On 1155 it refuses a Safe address without code (`NoCodeAt`), an
+  account whose code answers no `getThreshold()` (a wallet upgraded with EIP-7702, another
+  contract: `NotASafe`), and a Safe that fewer than 2 signers drive (`SafeThresholdTooLow`), then
+  logs the threshold and the signers (ADR 0119). Only the script holds the 7-day delay at
+  deployment: `initialize` accepts any Timelock address.
 
 ### The DAO level and the pause
 
@@ -1156,12 +1188,19 @@ cannot upgrade or pause.
   to the DAO, and any other id, created or not (fuzzed). A relay naming the DAO under a one-quest
   delegation still meets its parent's check (fork). The invariant suite drives a DAO-scoped
   delegation beside two collection-scoped ones.
+- A DAO-level delegation covers whatever the enforcer accepts under `DAO_ID` when it is
+  redeemed. After a 7-day upgrade, a later version could extend it to values or budget lines
+  with no new signature, and read its `capPerQuest` and per-quest flag in a new way. ADR 0112
+  means the DAO level to grow ("values, budget lines and members accept it once their enforcers
+  exist"); members should be told so when they sign.
 - The pause is OpenZeppelin's `PausableUpgradeable` (ADR 0116), checked first in `beforeHook`
   (ADR 0117). Tests: paused own, delegated and wallet-redeemed votes revert `EnforcedPause`
   whatever the hook carries (fuzzed); unpausing lets them through; the use flags stay; only the
   pauser pauses and unpauses; `setAdmin` and upgrades work while paused and an upgrade keeps the
   pause. On the fork: a paused delegated vote, self-delegation and manager-link own vote revert,
-  and a deposit from the wallet directly lands.
+  the browser key's user operation reports `EnforcedPause`, and a deposit from the wallet
+  directly lands. The invariant campaign pauses, unpauses and upgrades at random: no vote passes
+  while paused, and no pause or upgrade clears a use flag.
 
 ### Slither (0.11.5)
 
@@ -1180,13 +1219,18 @@ cannot upgrade or pause.
 `slither-check-upgradeability . QuestVoteEnforcer --new-contract-name QuestVoteEnforcerV2Mock
 --proxy-name ERC1967Proxy --ignore-compile --foundry-compile-all`: 26 detectors, 2 informational
 results, both "needs to be initialized by `initialize`" (for the implementation and the V2 mock):
-expected, the proxy's deployment runs it and a V2 must not run it again. Nothing on variable
-order, missing variables, function shadowing or selector collisions with the proxy.
+expected, the proxy's deployment runs it and a V2 must not run it again. Nothing on function
+shadowing or selector collisions with the proxy. Its variable-order and missing-variable
+detectors compare sequential storage, empty here: they cannot see the namespaced struct, which
+`storage-layout/check.sh` covers (see "Proxy and storage").
 
-Two tool facts for the next run: crytic-compile skips `test/` and `script/` sources unless
-`--foundry-compile-all` is passed, so the V2 mock and the proxy are "not found" without it; and
-the build info that `forge test --match-test none` writes covers only part of the sources here
-(22 of 105), so `forge build --force --build-info` comes first.
+Three tool facts for the next run: crytic-compile skips `test/` and `script/` sources unless
+`--foundry-compile-all` is passed, so the V2 mock and the proxy are "not found" without it; the
+build info that `forge test --match-test none` writes covers only part of the sources here
+(22 of 105), so `forge build --force --build-info` comes first; and `forge inspect … storageLayout`
+fails with "storage layout missing from artifact" after a build that did not ask for layouts,
+and adding `extra_output = ["storageLayout"]` to `foundry.toml` does not invalidate the cache, so
+one `forge build --force` follows that change.
 
 ### Gas
 
@@ -1221,11 +1265,11 @@ Deployment: the implementation 3,035,487 gas and 15,299 bytes (was 10,652 bytes 
 | Suite | Tests |
 | --- | --- |
 | `test/QuestVoteEnforcer.t.sol` | 168 (fuzz at 512 runs) |
-| `test/QuestVoteEnforcer.upgrade.t.sol` | 18, with a real `TimelockController` |
+| `test/QuestVoteEnforcer.upgrade.t.sol` | 23, with a real `TimelockController` |
 | `test/QuestVoteEnforcer.layout.t.sol` | 7 |
-| `test/QuestVoteEnforcer.invariant.t.sol` | 6 invariants + 1 unit |
+| `test/QuestVoteEnforcer.invariant.t.sol` | 8 invariants (128 runs of 256 calls) + 2 unit |
 | `test/fork/QuestVoteEnforcer.fork.t.sol` | 44 |
-| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 17 |
+| `test/fork/DeployQuestVoteEnforcer.fork.t.sol` | 21 |
 | `test/fork/DelegationManager.fork.t.sol` | 29 |
 
 All pass; the fork suites ran one file at a time against a local anvil fork of 13579. `forge
@@ -1237,31 +1281,77 @@ forge-lint warning.
 
 | ID | Severity | Finding | Status |
 | --- | --- | --- | --- |
-| U-1 | Low | `upgradeToAndCall` is payable: TRUST sent with an upgrade call stays in the proxy, which has no way to send it back | Only the Timelock can call it; the Safe never attaches a value |
+| U-1 | Info | `upgradeToAndCall` is payable, and the proxy could never send back TRUST left in it | Closed: no value can land with this code, pinned by `test_RevertWhen_TheUpgradeCarriesValue` (`ERC1967NonPayable`) and `test_RevertWhen_TheUpgradeAndItsSetupCarryValue`; it reopens only if a version adds a payable function |
 | U-2 | Info | A wrong Timelock address at `initialize` can never be corrected: only it could authorize the upgrade that fixes it | The deploy script deploys the Timelock in the same run and logs it; check the log before announcing the proxy |
 | U-3 | Info | A lost Safe threshold freezes the enforcer as it is, paused or not | See above; the Safe's signers and threshold are decided before mainnet (ADR 0110) |
 | U-4 | Info | `DAO_ID` and `COLLECTION_ID` are inside signed terms: an upgrade that changes either stops the delegations naming the old id | Both ids final at the mainnet deployment (ADR 0112) |
-| U-5 | Info | No CI runs the suites, `storage-layout/check.sh` or `slither-check-upgradeability` (I-1 of the first pass) | Open: the commands are ready, the wiring is a separate change |
+| U-5 | Low | ADR 0110 requires CI to compare the storage layout between versions, and no CI job runs `forge` at all (`.github/workflows/ci.yml` runs the bun checks only): neither the suites, nor `storage-layout/check.sh`, nor `slither-check-upgradeability` (I-1 of the first pass) | Open: required before the first upgrade, or a written deferral by the user; the commands are ready, the wiring is outside this change's files |
 
 Left as they are, pending a decision (PR #83): `beforeHook` accepts any caller, not only the
 canonical DelegationManager; a vote may carry schedule witnesses held by two different admins.
 
+### Contract review of this pass (2026-12-22)
+
+The `contract-reviewer` agent passed the change, report only: no critical, high or medium
+finding, five low and seven informational ones, each handled below. It reproduced the test
+counts, the coverage, the gas and the Slither triage, and proved two points with throwaway tests
+outside the repository: a version that swaps `timelock` and `pauser` passes
+`slither-check-upgradeability` and the sequential baseline, then hands the Safe an upgrade with
+no delay; and value sent with an upgrade always reverts.
+
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| R-1 | Low | The mainnet Safe guard accepted any account with code, a wallet upgraded with EIP-7702 included (ADR 0106): one key could take the pause and the upgrades | Fixed: `getThreshold()` of 2 or more on 1155 (ADR 0119), with fork tests |
+| R-2 | Low | Neither `forge inspect` nor `slither-check-upgradeability` sees inside the ERC-7201 struct; only the slot test caught a swap, and the same change could edit it | Fixed: the struct baseline in `check.sh`, append-only in review (ADR 0118). Before the first upgrade, a fork test upgrades the deployed proxy (procedure, step 2) |
+| R-3 | Low | The upgrade procedure left a version's `reinitializer` open to anyone between the upgrade and the setup | Fixed: the procedure, and the V2 mock's guarded setup with its tests |
+| R-4 | Low | ADR 0110's "CI compares the storage layout between versions" is not met | Open (U-5) |
+| R-5 | Low | The NatSpec of `QuestNotInDomain` predated ADR 0112; once on mainnet, fixing it takes an upgrade | Fixed |
+| R-6 | Info | U-1 cannot happen with this code | U-1 closed, pinned by two tests |
+| R-7 | Info | A compromised Safe's worst case was understated: a version accepting everything takes over every voting account that has not revoked | Fixed in "What a compromised Safe can do" |
+| R-8 | Info | The 7 days protect members only if they see every queued Timelock operation, `updateDelay` and `grantRole` included | Documented there; open for the app |
+| R-9 | Info | Only the script holds the 7-day delay at deployment: `initialize` accepts any Timelock | Documented; the deployment is broadcast with `--slow` and read back ("Deployment") |
+| R-10 | Info | The sections before this addendum still say "no proxy" and "immutables" | Fixed: a note at the top |
+| R-11 | Info | ADRs 0113-0119 are still "Proposed" | Open: the user accepts them before mainnet |
+| R-12 | Info | A DAO-level delegation means what the code accepts when it is redeemed, not when it is signed | Documented in "The DAO level and the pause"; open for the app's copy |
+
+It also found two weak tests, both fixed: the paused user operation now pins `EnforcedPause`
+from `UserOperationRevertReason`, and the zero-target implementation test pins its empty revert.
+It asked for pause and upgrade actions in the invariant campaign, which now has them.
+
+### Deployment
+
+1. Run `script/DeployQuestVoteEnforcer.s.sol` without `--broadcast` and check its log: the Safe,
+   its threshold and signers, the DAO id, the owner and the admins.
+2. Broadcast with `--broadcast --slow`, so each of the three transactions is sent once the one
+   before it is mined.
+3. Read back from the chain: the proxy's ERC-1967 implementation slot, its `timelock()`,
+   `pauser()`, `owner()` and `DAO_ID()`; the Timelock's `getMinDelay()` of 7 days, the Safe's
+   proposer, canceller and executor roles, and no role for the deployer or `address(0)`. Verify
+   the three contracts on the explorer.
+
 ### Upgrade procedure
 
 1. Write the new version: new state is appended to `QuestVoteEnforcerStorage` (ADR 0114), set by a
-   `reinitializer(n)` if it needs a value; `_authorizeUpgrade` stays the Timelock's.
-2. Check it: `forge test`, `forge coverage`, `storage-layout/check.sh`, the layout test extended
-   to the appended members, `slither-check-upgradeability` against the live implementation, and
-   the fork suites, the upgrade test included.
+   `reinitializer(n)` that also refuses any caller but the Timelock, as the V2 mock's
+   `initializeV2` does; `_authorizeUpgrade` stays the Timelock's.
+2. Check it: `forge test`, `forge coverage`, `storage-layout/check.sh`, whose diff may only add
+   members after `used`, the layout test extended to the appended members with its existing
+   assertions unchanged, `slither-check-upgradeability` against the live implementation, and the
+   fork suites. Before the first upgrade, add a fork test that writes every member on the
+   deployed proxy, upgrades it through the Timelock and reads every member back: the mocks share
+   V1's layout by construction and cannot catch a layout break.
 3. Deploy the implementation (nothing to initialize) and verify it on the explorer.
 4. The Safe schedules `upgradeToAndCall(newImplementation, data)` on the Timelock, target the
-   proxy, delay 7 days, `predecessor` zero, a fresh `salt`. Members see it for 7 days.
+   proxy, delay 7 days, `predecessor` zero, a fresh `salt`, with the version's setup as `data`,
+   never as a later call. Members see it for 7 days.
 5. After the delay, the Safe executes it; read the ERC-1967 implementation slot
    (`0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc`) and the `Upgraded`
    event. In an emergency, the Safe pauses first, then follows the same steps.
 
 ### Verdict
 
-Ready for the `contract-reviewer` pass and the testnet rehearsal. Mainnet also needs the Safe on
-1155 with its signers and threshold, the final DAO and Quests term ids, and the user's
-confirmation.
+Ready for the testnet rehearsal: the `contract-reviewer` pass found no critical, high or medium
+issue, and its findings are fixed or listed above. Mainnet also needs the Safe on 1155 with its
+signers and a threshold of 2 or more, the final DAO and Quests term ids, the user's acceptance
+of ADRs 0113-0119, and the user's confirmation. Before the first upgrade: the CI job (U-5) and
+the fork test from the deployed proxy (R-2).
