@@ -32,6 +32,7 @@ import {
 import type { DelegationWindow } from "./delegation-window";
 import { buildDelegation, buildRelay } from "./delegations";
 import { FRAMEWORK } from "./framework";
+import { frameworkCaveats } from "./manager-link";
 import {
   ARGS_ABI,
   encodeLinkedTerms,
@@ -831,8 +832,13 @@ describe('planDelegateVote: chains through delegation accounts (spec/plan/delega
       },
       n,
     );
-  const managerLink = (w: Address, cap = parseEther("5"), n = "21") =>
-    link(
+  /** The manager link: QuestVoteEnforcer, then the framework's three (ADR 0130). */
+  const managerLink = (
+    w: Address,
+    cap = parseEther("5"),
+    n = "21",
+  ): Delegation => {
+    const root = link(
       va(w),
       dm(w),
       ROOT,
@@ -844,6 +850,11 @@ describe('planDelegateVote: chains through delegation accounts (spec/plan/delega
       }),
       n,
     );
+    return {
+      ...root,
+      caveats: [...root.caveats, ...frameworkCaveats(CONFIG, w)],
+    };
+  };
   const linked = (
     owner: Address,
     parent: Delegation,

@@ -560,7 +560,7 @@ export async function onboard(
       capPerQuest: 2n ** 256n - 1n,
       manager,
     }),
-    CHAIN,
+    config,
   );
   net.managerLinkRows.push({
     creator: account.address,

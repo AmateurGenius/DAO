@@ -127,7 +127,7 @@ async function linkOf(
     manager,
     salt,
   });
-  return signManagerLink(walletOf(account), unsigned, CHAIN);
+  return signManagerLink(walletOf(account), unsigned, CONFIG);
 }
 
 async function delegateLink(

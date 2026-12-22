@@ -83,7 +83,7 @@ async function link(
   return signManagerLink(
     walletOf(key),
     await unsignedLink(manager, { wallet, salt }),
-    CHAIN,
+    CONFIG,
   );
 }
 

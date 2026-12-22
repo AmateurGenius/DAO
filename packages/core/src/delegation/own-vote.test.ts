@@ -132,7 +132,7 @@ async function managerLink(
     manager,
     salt,
   });
-  return signManagerLink(walletClient, unsigned, CHAIN);
+  return signManagerLink(walletClient, unsigned, CONFIG);
 }
 
 function memoryStorage(): KeyStorage {

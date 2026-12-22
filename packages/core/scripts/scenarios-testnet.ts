@@ -1204,7 +1204,7 @@ async function setUp(
             capPerQuest: linkCap,
             manager: st.manager,
           }),
-          CHAIN_ID,
+          config,
         );
         break;
       case "forward-budget":
@@ -3346,7 +3346,7 @@ async function main(): Promise<void> {
             capPerQuest: LINK_CAP,
             manager: v3,
           }),
-          CHAIN_ID,
+          config,
         );
         m = await relink(2, linkV3);
       }
@@ -3422,7 +3422,7 @@ async function main(): Promise<void> {
               capPerQuest: LINK_CAP,
               manager: v2,
             }),
-            CHAIN_ID,
+            config,
           ),
         );
       if (!(await isDisabled(client, hashOf(second)))) {

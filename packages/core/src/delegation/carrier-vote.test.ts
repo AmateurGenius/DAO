@@ -169,7 +169,7 @@ async function managerLinkOf(
     manager,
     salt: "0x01",
   });
-  return signManagerLink(signer(account), unsigned, CHAIN);
+  return signManagerLink(signer(account), unsigned, CONFIG);
 }
 
 function memoryStorage(): KeyStorage {

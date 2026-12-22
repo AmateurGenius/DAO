@@ -976,7 +976,7 @@ async function setUp(p: PartyName): Promise<void> {
           capPerQuest: LINK_CAP,
           manager: st.manager,
         });
-        link = await signManagerLink(w, unsigned, CHAIN_ID);
+        link = await signManagerLink(w, unsigned, config);
         popups++;
         break;
       }
@@ -1277,7 +1277,7 @@ async function setUpFresh(n: number): Promise<void> {
           capPerQuest: LINK_CAP,
           manager: st.manager,
         });
-        link = await signManagerLink(w, unsigned, CHAIN_ID);
+        link = await signManagerLink(w, unsigned, config);
         popups++;
         break;
       }
@@ -2030,7 +2030,7 @@ async function main(): Promise<void> {
             capPerQuest: LINK_CAP,
             manager: v2,
           }),
-          CHAIN_ID,
+          config,
         );
         state.parties.B = {
           ...b,

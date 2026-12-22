@@ -168,7 +168,7 @@ async function signedLink(): Promise<SignedDelegation> {
     manager: dm,
     salt: "0x01",
   });
-  return signManagerLink(walletClient, link, CHAIN);
+  return signManagerLink(walletClient, link, CONFIG);
 }
 
 async function stateOf(

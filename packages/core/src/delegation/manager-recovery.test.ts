@@ -224,7 +224,7 @@ async function signedLink(salt: Hex = "0x01"): Promise<SignedDelegation> {
     manager: await dmOf(),
     salt,
   });
-  return signManagerLink(walletClient, link, CHAIN);
+  return signManagerLink(walletClient, link, CONFIG);
 }
 
 async function detect(

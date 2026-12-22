@@ -118,7 +118,7 @@ export async function member(index: number): Promise<Member> {
     capPerQuest: parseEther("5"),
     manager,
   });
-  const link = await signManagerLink(walletOf(owner), unsigned, CHAIN);
+  const link = await signManagerLink(walletOf(owner), unsigned, CONFIG);
   const shape = await delegateLinkOf(CONFIG, owner.address, link);
   if (!shape.ok)
     throw new Error(`fixture manager link refused: ${shape.reason}`);
