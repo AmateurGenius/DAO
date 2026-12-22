@@ -2060,10 +2060,62 @@ contract QuestVoteEnforcerTest is Test {
         _hookLink(terms, _argsWithoutSchedule(quest, entryB), _deposit(wallet, tripleB, STAKE), va, dm);
     }
 
-    function test_OwnVote_DepositsAgainstAndOnAnyCurve() public {
+    function test_OwnVote_DepositsAgainst() public {
+        _hookLink(_managerTerms(collection, CAP), _argsWithoutSchedule(quest, entryA), _deposit(wallet, counterA, STAKE), va, dm);
+    }
+
+    /// An own vote is on the vault's default curve, as every vote through the enforcer is (ADR 0128).
+    function test_RevertWhen_OwnVoteIsOnAnotherCurve() public {
         bytes memory terms = _managerTerms(collection, CAP);
-        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _deposit(wallet, counterA, STAKE), va, dm);
-        _hookLink(terms, _argsWithoutSchedule(quest, entryA), _depositOn(tripleA, 7), va, dm);
+        bytes memory exec = _depositOn(tripleA, 2);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, 2, CURVE_ID));
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    function testFuzz_RevertWhen_OwnVoteIsOnAnyOtherCurve(uint256 curveId) public {
+        vm.assume(curveId != CURVE_ID);
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _depositOn(tripleA, curveId);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, curveId, CURVE_ID));
+        _hookLink(terms, _argsWithoutSchedule(quest, entryA), exec, va, dm);
+    }
+
+    function test_OwnVote_DepositsInBatchOnTheDefaultCurve() public {
+        uint256[] memory curveIds = new uint256[](2);
+        curveIds[0] = CURVE_ID;
+        curveIds[1] = CURVE_ID;
+        _hookLink(_managerTerms(collection, CAP), _argsN(2), _batchCurves(curveIds), va, dm);
+    }
+
+    function test_RevertWhen_OwnVoteBatchHasANonDefaultCurve() public {
+        uint256[] memory curveIds = new uint256[](2);
+        curveIds[0] = CURVE_ID;
+        curveIds[1] = 2;
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _batchCurves(curveIds);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, 2, CURVE_ID));
+        _hookLink(terms, _argsN(2), exec, va, dm);
+    }
+
+    function test_RevertWhen_OwnVoteBatchHasFewerCurvesThanTerms() public {
+        uint256[] memory curveIds = new uint256[](1);
+        curveIds[0] = CURVE_ID;
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory exec = _batchCurves(curveIds);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveCountMismatch.selector, 1, 2));
+        _hookLink(terms, _argsN(2), exec, va, dm);
+    }
+
+    /// The default curve is read live for an own vote too: after a governance change, the old
+    /// default is refused and the new one passes.
+    function test_OwnVote_FollowsALiveDefaultCurveChange() public {
+        vault.setDefaultCurveId(2);
+        bytes memory terms = _managerTerms(collection, CAP);
+        bytes memory args = _argsWithoutSchedule(quest, entryA);
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, CURVE_ID, 2));
+        _hookLink(terms, args, exec, va, dm);
+        _hookLink(terms, args, _depositOn(tripleA, 2), va, dm);
     }
 
     function test_RevertWhen_OwnVoteRedeems() public {

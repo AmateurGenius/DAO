@@ -19,14 +19,14 @@ import {IMultiVault} from "./interfaces/IMultiVault.sol";
 ///         spec ADRs 0005, 0033). Every Quest link carries it: the manager link (voting account to
 ///         the owner's delegation manager) and every delegation and relay. It lets a chain move TRUST
 ///         only on entries of one quest, in each link's domain, only to the owner's wallet, and
-///         only as a deposit. The owner's delegation manager redeeming the manager link alone casts
-///         an own vote: no window, no cap, no use flag. Every other redemption is delegated, the
-///         wallet's own included (spec ADR 0129): on the vault's default curve, up to each link's
-///         cap, inside the quest's delegation window read from admin-held schedule triples, once
-///         per delegation or relay and quest. It runs behind an ERC-1967 proxy, the address every
-///         delegation names: only the Timelock upgrades it, after its delay, and the pauser (the
-///         DAO's Safe) can stop every vote through it at once (spec ADR 0110). Only the
-///         DelegationManager of its settings runs its hook (spec ADR 0122).
+///         only as a deposit on the vault's default curve (spec ADRs 0128, 0129). The owner's
+///         delegation manager redeeming the manager link alone casts an own vote: no window, no
+///         cap, no use flag. Every other redemption is delegated, the wallet's own included (spec
+///         ADR 0129): up to each link's cap, inside the quest's delegation window read from
+///         admin-held schedule triples, once per delegation or relay and quest. It runs behind an
+///         ERC-1967 proxy, the address every delegation names: only the Timelock upgrades it, after
+///         its delay, and the pauser (the DAO's Safe) can stop every vote through it at once (spec
+///         ADR 0110). Only the DelegationManager of its settings runs its hook (spec ADR 0122).
 /// @dev Terms are signed; args are redeemer witnesses, each verified against live MultiVault state
 ///      before it is trusted (spec ADR 0008). The use flag is keyed by `msg.sender`, like the
 ///      framework's stateful enforcers, then by the link's delegation hash. Since spec ADR 0122
@@ -184,9 +184,10 @@ contract QuestVoteEnforcer is
     /// @notice The execution calls `redeem` or `redeemBatch`: every vote only deposits, a delegate's,
     ///         the wallet's and an own vote alike (spec ADRs 0004, 0033, 0129).
     error DelegateCannotRedeem(address redeemer, address wallet);
-    /// @notice A delegated deposit names another curve than the vault's default.
+    /// @notice A deposit names another curve than the vault's default, on every vote, an own vote
+    ///         included (spec ADR 0128).
     error CurveNotDefault(uint256 curveId, uint256 defaultCurveId);
-    /// @notice A delegated deposit batch carries fewer curve ids than term ids.
+    /// @notice A deposit batch carries fewer curve ids than term ids, on every vote (spec ADR 0128).
     error CurveCountMismatch(uint256 curves, uint256 termIds);
     /// @notice A delegated execution sends more TRUST than the delegation's cap per quest.
     error CapExceeded(uint256 value, uint256 capPerQuest);
@@ -515,17 +516,17 @@ contract QuestVoteEnforcer is
     ///      DelegationManager (spec ADR 0039, a view call on it). Then the checks in spec ADR 0005
     ///      order: 1. single default mode, MultiVault target, vote selector, receiver == wallet,
     ///      1..32 terms; a manager link comes from the wallet's voting account (spec ADR 0033);
-    ///      every vote deposits only (spec ADR 0129); 5a (delegated). cap, default curve; 2. each
-    ///      term id is `(entry, best of, quest)` or its counter-triple; 3. the quest is in the
-    ///      collection and the domain; an own vote stops here; 5b. one admin's schedule (both
-    ///      witnesses name the same admin, spec ADR 0121) and the window; 5c. the delegation is
-    ///      unused on the quest, then marked used. Check 4, the owner's path, is gone (spec ADR
-    ///      0129): a redeemer equal to the wallet is delegated. External calls are view calls to
-    ///      the MultiVault and to the DelegationManager of the settings; the one write follows
-    ///      them. A manager link redeemed by the delegation manager it names is the owner's own
-    ///      vote: no window, cap or flag. Redeemed by anyone else, the wallet included, it checks
-    ///      as a delegated link but sets no flag: the delegations the manager signs carry the
-    ///      once-per-quest rule.
+    ///      every vote deposits only (spec ADR 0129); 5a. the cap (delegated), then the default
+    ///      curve, read live, for every vote (spec ADR 0128); 2. each term id is
+    ///      `(entry, best of, quest)` or its counter-triple; 3. the quest is in the collection and
+    ///      the domain; an own vote stops here; 5b. one admin's schedule (both witnesses name the
+    ///      same admin, spec ADR 0121) and the window; 5c. the delegation is unused on the quest,
+    ///      then marked used. Check 4, the owner's path, is gone (spec ADR 0129): a redeemer equal
+    ///      to the wallet is delegated. External calls are view calls to the MultiVault and to the
+    ///      DelegationManager of the settings; the one write follows them. A manager link redeemed
+    ///      by the delegation manager it names is the owner's own vote: no window, cap or flag.
+    ///      Redeemed by anyone else, the wallet included, it checks as a delegated link but sets no
+    ///      flag: the delegations the manager signs carry the once-per-quest rule.
     /// @param _terms abi-encoded `Terms`, signed by the delegator.
     /// @param _args abi-encoded `Args` from the redeemer; untrusted.
     /// @param _mode The execution mode; only single call type, default exec type.
@@ -562,12 +563,9 @@ contract QuestVoteEnforcer is
         if (!isDeposit_) revert DelegateCannotRedeem(_redeemer, terms_.wallet);
 
         bool ownVote_ = managerLink_ && _redeemer == terms_.manager;
-        uint256 defaultCurveId_;
-        if (!ownVote_) {
-            if (value_ > terms_.capPerQuest) revert CapExceeded(value_, terms_.capPerQuest);
-            (, defaultCurveId_) = _getStorage().multiVault.getBondingCurveConfig();
-            _validateCurves(curveIds_, termIds_.length, defaultCurveId_);
-        }
+        if (!ownVote_ && value_ > terms_.capPerQuest) revert CapExceeded(value_, terms_.capPerQuest);
+        (, uint256 defaultCurveId_) = _getStorage().multiVault.getBondingCurveConfig();
+        _validateCurves(curveIds_, termIds_.length, defaultCurveId_);
 
         _validateEntries(termIds_, args_.entryIds, args_.questId);
         _validateDomain(args_.questId, terms_.domainId);
@@ -693,10 +691,10 @@ contract QuestVoteEnforcer is
         if (termIds_.length == 0 || termIds_.length > MAX_TERMS_PER_CALL) revert TermCountOutOfRange(termIds_.length);
     }
 
-    /// @dev Check 5a: the curve id paired with each term id of a delegated deposit is the vault's
-    ///      default, read live (governance-configurable). The loop runs over the term count, at most
-    ///      `MAX_TERMS_PER_CALL`; a curve array shorter than the term ids is refused, and extra
-    ///      curve ids pair with no term (the vault refuses both).
+    /// @dev Check 5a: the curve id paired with each term id of a deposit, an own vote's included
+    ///      (spec ADR 0128), is the vault's default, read live (governance-configurable). The loop
+    ///      runs over the term count, at most `MAX_TERMS_PER_CALL`; a curve array shorter than the
+    ///      term ids is refused, and extra curve ids pair with no term (the vault refuses both).
     function _validateCurves(uint256[] memory _curveIds, uint256 _termCount, uint256 _defaultCurveId) private pure {
         if (_curveIds.length < _termCount) revert CurveCountMismatch(_curveIds.length, _termCount);
         for (uint256 i_; i_ < _termCount; ++i_) {

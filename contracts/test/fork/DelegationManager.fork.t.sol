@@ -258,6 +258,30 @@ contract DelegationManagerForkTest is Test {
         _redeemAs(max.dm, _asList(ctx), _asList(redeemExec));
     }
 
+    /// An own vote is on the vault's default curve (spec ADR 0128): a stolen key cannot spend the
+    /// budget on another curve, where it would raise an earlier buyer's shares. An accomplice buys
+    /// on curve 2 first; the own vote of the whole budget there reverts, and the voting account
+    /// keeps its TRUST.
+    function test_Fork_RevertWhen_OwnVoteIsOnAnotherCurve() public {
+        uint256 otherCurve = 2;
+        assertTrue(curveId != otherCurve, "curve 2 is the default");
+        address accomplice = makeAddr("accomplice");
+        vm.deal(accomplice, 2 ether);
+        vm.prank(accomplice);
+        VAULT.deposit{value: 1 ether}(accomplice, triple1, otherCurve, 0);
+        assertGt(VAULT.getShares(accomplice, triple1, otherCurve), 0, "the accomplice bought nothing");
+
+        uint256 vaBefore = max.va.balance;
+        bytes[] memory ctx = _asList(_context(_chain1(_link(max)), _args(quest)));
+        bytes memory exec = abi.encodePacked(
+            address(VAULT), vaBefore, abi.encodeCall(IMultiVault.deposit, (max.wallet, triple1, otherCurve, 0))
+        );
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.CurveNotDefault.selector, otherCurve, curveId));
+        _redeemAs(max.dm, ctx, _asList(exec));
+        assertEq(max.va.balance, vaBefore, "the voting account paid");
+        assertEq(VAULT.getShares(max.wallet, triple1, otherCurve), 0, "the wallet holds shares on curve 2");
+    }
+
     /// A failed own vote through a user operation does not revert `handleOps`: the EntryPoint
     /// reports it (the app reads `success` and the revert reason).
     function test_Fork_FailedUserOpIsReportedNotReverted() public {

@@ -15,10 +15,13 @@ import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 /// @notice Drives random delegated executions through three delegations of one wallet, redeemed
 ///         by two delegates, a sub-delegate or the wallet itself, and random own votes through the
 ///         wallet's manager link, on two quests, with random clock moves, admin listing changes,
-///         cap choices, pauses and upgrades, each hook run as the DelegationManager runs it, and
-///         records ghosts for the properties of spec ADRs 0004, 0005, 0033, 0110 and 0129.
+///         cap and curve choices, pauses and upgrades, each hook run as the DelegationManager runs
+///         it, and records ghosts for the properties of spec ADRs 0004, 0005, 0033, 0110, 0128 and
+///         0129.
 contract QuestVoteEnforcerHandler is Test {
+    /// The mock vault's default curve, and another one.
     uint256 internal constant CURVE_ID = 1;
+    uint256 internal constant OTHER_CURVE = 2;
     uint256 internal constant CAP = 1 ether;
     /// The hash of the wallet's manager link (spec ADR 0033).
     bytes32 internal constant MANAGER_LINK = keccak256("manager link");
@@ -49,6 +52,9 @@ contract QuestVoteEnforcerHandler is Test {
     mapping(bytes32 => mapping(bytes32 => uint256)) public delegatedUses;
     /// @notice Accepted redemptions, whoever redeemed (ghost; ADRs 0004, 0033 and 0129 say none).
     uint256 public redemptionsAccepted;
+    /// @notice Accepted votes on another curve than the vault's default, whoever redeemed (ghost;
+    ///         ADRs 0005 and 0128 say none).
+    uint256 public votesOffTheDefaultCurve;
     /// @notice Accepted delegated executions that broke a rule (ghosts; ADR 0005 says none).
     uint256 public delegatedOutsideWindow;
     uint256 public delegatedAboveCap;
@@ -136,22 +142,23 @@ contract QuestVoteEnforcerHandler is Test {
     }
 
     /// @notice A delegated execution: any delegation, quest, redeemer (the wallet included), value,
-    ///         deposit or redemption.
+    ///         deposit or redemption, on the default curve or another.
     function delegated(uint256 hashSeed, uint256 questSeed, uint256 redeemerSeed, uint256 value, uint256 kindSeed)
         external
     {
         bytes32 hash = hashes[hashSeed % 3];
         uint256 q = questSeed % 2;
-        // A redemption on one call in eight; values up to 1.5 caps, so a third exceed the cap.
-        bool redeem = _roll(kindSeed) % 8 == 0;
+        // Values up to 1.5 caps, so a third exceed the cap.
         value = bound(value, 0, CAP + CAP / 2);
         bool listed = enforcer.isAdmin(admin);
-        if (!_hook(_delegationTerms(hash), q, _exec(q, value, redeem), hash, address(0), redeemers[redeemerSeed % 4])) {
+        if (!_hook(_delegationTerms(hash), q, _exec(q, value, kindSeed), hash, address(0), redeemers[redeemerSeed % 4])) {
             return;
         }
+        (bool redeem, uint256 curve) = _kind(kindSeed);
         ++delegatedVotes;
         ++delegatedUses[hash][quests[q]];
         if (redeem) ++redemptionsAccepted;
+        if (curve != CURVE_ID) ++votesOffTheDefaultCurve;
         // forge-lint: disable-next-line(block-timestamp) - ghost mirrors the contract's rule
         if (block.timestamp < start + enforcer.DELEGATE_OPENS() || block.timestamp + enforcer.DELEGATE_CLOSES() > end) {
             ++delegatedOutsideWindow;
@@ -161,21 +168,22 @@ contract QuestVoteEnforcerHandler is Test {
     }
 
     /// @notice An own vote: the wallet's delegation manager redeems the manager link alone, on any
-    ///         quest, for any value up to ten caps, a deposit or a redemption, at any time. Its
-    ///         rules (spec ADR 0033) accept it exactly when the enforcer is unpaused and it
-    ///         deposits; it never sets a flag.
-    function ownVote(uint256 questSeed, uint256 value, bool redeem) external {
+    ///         quest, for any value up to ten caps, a deposit or a redemption, on the default
+    ///         curve or another, at any time. Its rules (spec ADRs 0033, 0128) accept it exactly
+    ///         when the enforcer is unpaused and it deposits on the default curve; it never sets a
+    ///         flag.
+    function ownVote(uint256 questSeed, uint256 value, uint256 kindSeed) external {
         uint256 q = questSeed % 2;
-        bool expected = !enforcer.paused() && !redeem;
-        bytes memory terms = abi.encode(wallet, enforcer.COLLECTION_ID(), CAP, walletManager);
-        bool accepted =
-            _hook(terms, q, _exec(q, bound(value, 0, 10 * CAP), redeem), MANAGER_LINK, votingAccount, walletManager);
+        (bool redeem, uint256 curve) = _kind(kindSeed);
+        bool expected = !enforcer.paused() && !redeem && curve == CURVE_ID;
+        bool accepted = _ownVoteHook(q, _exec(q, bound(value, 0, 10 * CAP), kindSeed));
         // Counted rather than asserted: a failed assertion in a handler is one more revert to the
         // fuzzer (`fail_on_revert` is off), and the invariant below reads the count.
         if (accepted != expected) ++ownVoteMismatches;
         if (!accepted) return;
         ++ownVotes;
         if (redeem) ++redemptionsAccepted;
+        if (curve != CURVE_ID) ++votesOffTheDefaultCurve;
         if (enforcer.isUsed(manager, MANAGER_LINK, quests[q])) ++flagsSetByOwnVotes;
     }
 
@@ -206,13 +214,22 @@ contract QuestVoteEnforcerHandler is Test {
         return uint256(keccak256(abi.encode(seed)));
     }
 
-    function _exec(uint256 q, uint256 value, bool redeem) internal view returns (bytes memory) {
+    /// What an execution does, from its hashed seed: a redemption on one call in eight, and
+    /// another curve than the default on one call in eight.
+    function _kind(uint256 seed) internal pure returns (bool redeem, uint256 curve) {
+        uint256 roll = _roll(seed);
+        redeem = roll % 8 == 0;
+        curve = (roll >> 3) % 8 == 0 ? OTHER_CURVE : CURVE_ID;
+    }
+
+    function _exec(uint256 q, uint256 value, uint256 kindSeed) internal view returns (bytes memory) {
+        (bool redeem, uint256 curve) = _kind(kindSeed);
         return redeem
             ? abi.encodePacked(
-                address(vault), uint256(0), abi.encodeCall(IMultiVault.redeem, (wallet, entryTriples[q], CURVE_ID, 1, 0))
+                address(vault), uint256(0), abi.encodeCall(IMultiVault.redeem, (wallet, entryTriples[q], curve, 1, 0))
             )
             : abi.encodePacked(
-                address(vault), value, abi.encodeCall(IMultiVault.deposit, (wallet, entryTriples[q], CURVE_ID, 0))
+                address(vault), value, abi.encodeCall(IMultiVault.deposit, (wallet, entryTriples[q], curve, 0))
             );
     }
 
@@ -221,6 +238,13 @@ contract QuestVoteEnforcerHandler is Test {
     function _delegationTerms(bytes32 hash) internal view returns (bytes memory) {
         bytes32 domain = hash == hashes[1] ? enforcer.DAO_ID() : enforcer.COLLECTION_ID();
         return abi.encode(wallet, domain, CAP);
+    }
+
+    /// Runs the hook on the manager link, redeemed by the delegation manager its terms name: the
+    /// own vote (spec ADR 0033).
+    function _ownVoteHook(uint256 q, bytes memory exec) internal returns (bool) {
+        bytes memory terms = abi.encode(wallet, enforcer.COLLECTION_ID(), CAP, walletManager);
+        return _hook(terms, q, exec, MANAGER_LINK, votingAccount, walletManager);
     }
 
     /// Runs the hook as the DelegationManager; true when it accepts.
@@ -255,7 +279,7 @@ contract QuestVoteEnforcerHandler is Test {
 }
 
 /// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005,
-///         0033, 0129), on the proxy as deployed, across pauses and upgrades (spec ADR 0110).
+///         0033, 0128, 0129), on the proxy as deployed, across pauses and upgrades (spec ADR 0110).
 contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -350,6 +374,11 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.redemptionsAccepted(), 0);
     }
 
+    /// Every vote is on the vault's default curve, an own vote included (ADRs 0005, 0128).
+    function invariant_NoVoteOffTheDefaultCurve() public view {
+        assertEq(handler.votesOffTheDefaultCurve(), 0);
+    }
+
     /// A delegated vote, the wallet's included, passes only inside
     /// `[start + DELEGATE_OPENS, end - DELEGATE_CLOSES]` (ADRs 0005, 0129).
     function invariant_NoDelegatedVoteOutsideTheWindow() public view {
@@ -366,8 +395,8 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.delegatedWithUnlistedAdmin(), 0);
     }
 
-    /// An own vote passes at any time, above the cap and with any admin listed, unless the
-    /// enforcer is paused or it redeems (spec ADR 0033).
+    /// An own vote passes at any time, above the cap and whatever admin is listed, exactly when the
+    /// enforcer is unpaused and it deposits on the default curve (spec ADRs 0033, 0128).
     function invariant_AnOwnVoteFollowsItsRules() public view {
         assertEq(handler.ownVoteMismatches(), 0);
     }
@@ -401,10 +430,14 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     }
 
     /// The handler is not vacuous: from setUp, an own vote, a delegate's vote and the wallet's
-    /// delegated vote are accepted, and an own vote that redeems is refused as its rules say.
+    /// delegated vote are accepted, and own votes that redeem or are on another curve are refused
+    /// as their rules say.
     function test_HandlerReachesEveryPath() public {
-        handler.ownVote(0, 1 ether, false);
-        handler.ownVote(1, 1 ether, true);
+        // `_kind`'s hashed seeds: 1 deposits on the default curve, 5 redeems, 12 deposits on
+        // another curve.
+        handler.ownVote(0, 1 ether, 1);
+        handler.ownVote(1, 1 ether, 5);
+        handler.ownVote(1, 1 ether, 12);
         handler.delegated(0, 0, 0, 0.5 ether, 1);
         // Redeemer 3 is the wallet, on delegation 2.
         handler.delegated(1, 0, 3, 0.5 ether, 1);
@@ -425,13 +458,13 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertTrue(handler.isPaused());
         assertEq(handler.upgrades(), 1);
         assertEq(QuestVoteEnforcerV2Mock(address(handler.enforcerProxy())).version(), 2);
-        handler.ownVote(0, 1 ether, false);
+        handler.ownVote(0, 1 ether, 1);
         handler.delegated(0, 1, 0, 0.5 ether, 1);
         assertEq(handler.refusedWhilePaused(), 2);
         handler.govern(2);
         assertFalse(handler.isPaused());
         assertEq(handler.upgrades(), 1);
-        handler.ownVote(0, 1 ether, false);
+        handler.ownVote(0, 1 ether, 1);
         handler.delegated(0, 1, 0, 0.5 ether, 1);
         assertEq(handler.ownVotes(), 1);
         assertEq(handler.ownVoteMismatches(), 0);
