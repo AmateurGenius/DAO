@@ -1631,6 +1631,30 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _args(quest, entryA), exec, delegate);
     }
 
+    /// The schedule counts on the default curve of the moment (spec ADR 0121): once governance
+    /// moves the default, the admin's shares on the old one no longer open the window.
+    function test_RevertWhen_TheDefaultCurveMovesAndTheScheduleStaysOnTheOldOne() public {
+        _toWindow();
+        vault.setDefaultCurveId(2);
+        bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.ScheduleNotHeld.selector, starts, admin));
+        _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+    }
+
+    /// The same vote counts once the admin holds both dates on the new default only.
+    function test_Delegate_VotesOnceTheScheduleIsHeldOnTheNewDefaultCurve() public {
+        _toWindow();
+        vault.setDefaultCurveId(2);
+        bytes32 starts = vault.calculateTripleId(quest, startsOn, vault.calculateAtomId(bytes(vm.toString(START))));
+        bytes32 ends = vault.calculateTripleId(quest, endsOn, vault.calculateAtomId(bytes(vm.toString(END))));
+        vault.setShares(admin, starts, CURVE_ID, 0);
+        vault.setShares(admin, ends, CURVE_ID, 0);
+        vault.setShares(admin, starts, 2, 1);
+        vault.setShares(admin, ends, 2, 1);
+        _hook(_terms(), _args(quest, entryA), _depositOn(tripleA, 2), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
     /// Removing an admin withdraws the authority of the schedules it holds, live.
     function test_RevertWhen_ScheduleAdminWasRemoved() public {
         _toWindow();

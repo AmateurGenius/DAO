@@ -81,7 +81,10 @@ enum Fault {
     // The other admin's window decides, except on an own vote
     AnotherAdminsSchedule,
     // NotAQuestEntry: the term of one quest, the args of the other
-    TermOfAnotherQuest
+    TermOfAnotherQuest,
+    // ScheduleNotHeld: the witnesses name the other admin, who holds none of their dates, except
+    // on an own vote
+    UnheldSchedule
 }
 
 /// One vote's choices, drawn from the fuzzer's seeds or written by a test.
@@ -107,7 +110,7 @@ struct Draw {
 ///         votes on every path while each rule is attacked, with admin delistings, disabled
 ///         delegate links, curve changes, pauses and upgrades, one of which extends the layout.
 ///         Each hook runs as the DelegationManager runs it, and ghosts record the properties of
-///         spec ADRs 0004, 0005, 0033, 0039, 0110, 0114, 0128, 0129 and 0134.
+///         spec ADRs 0004, 0005, 0033, 0039, 0110, 0114, 0121, 0128, 0129 and 0134.
 contract QuestVoteEnforcerFaultHandler is Test {
     /// One vote as the hook reads it, once its fault is in.
     struct Vote {
@@ -122,6 +125,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
         bool redeem;
         uint256 startsAdmin;
         uint256 endsAdmin;
+        // The witnesses carry the dates of `startsAdmin` and `endsAdmin` but name the other admin.
+        bool unheld;
         address delegator;
         address redeemer;
         bytes32 link;
@@ -175,6 +180,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
     /// @notice Accepted delegated votes that broke a delegated rule (ghosts; ADR 0005 says none).
     uint256 public delegatedAboveTheCap;
     uint256 public delegatedOnAnotherSchedule;
+    uint256 public delegatedOnAnUnheldSchedule;
     uint256 public delegatedOutsideTheWindow;
     /// @notice Flags set twice, cleared, or moved by anything but a delegated vote through a
     ///         delegation (ghost; ADRs 0004 and 0033 say none).
@@ -253,6 +259,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
     }
 
     /// @notice The vault's default curve moves to another one on one call in ten (spec ADR 0128).
+    ///         The admins hold their dates on curve 1 only, so while the default is 2 no delegated
+    ///         vote counts (spec ADR 0121).
     function setCurve(uint256 seed) external {
         vault.setDefaultCurveId(_roll(seed) % 10 == 0 ? 2 : 1);
     }
@@ -349,8 +357,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
         draw_.redeemer = Redeemer((_choice >> 40) % 4);
         // Half the manager links are redeemed by the wallet's manager, so own votes recur.
         if (draw_.kind == Kind.ManagerLink && (_choice >> 48) % 2 == 0) draw_.redeemer = Redeemer.Manager;
-        // Ten votes in twenty-two carry no fault, the others one of the twelve.
-        uint256 fault_ = (_choice >> 56) % 22;
+        // Ten votes in twenty-three carry no fault, the others one of the thirteen.
+        uint256 fault_ = (_choice >> 56) % 23;
         draw_.fault = fault_ < 10 ? Fault.None : Fault(fault_ - 9);
         draw_.value = _value % (CAP + 1);
         // forge-lint: disable-next-line(unsafe-typecast) - the remainder is 0 or 1
@@ -406,6 +414,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
             _vote.endsAdmin = _vote.startsAdmin;
         } else if (fault_ == Fault.TermOfAnotherQuest) {
             _vote.quest = 1 - _vote.quest;
+        } else if (fault_ == Fault.UnheldSchedule) {
+            _vote.unheld = true;
         }
     }
 
@@ -414,7 +424,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
         before_.paused = enforcer.paused();
         before_.linkDisabled = _vote.kind == Kind.LinkedDelegation && delegationManager.disabledDelegations(_vote.link);
         before_.flag = enforcer.isUsed(address(delegationManager), _vote.hash, quests[_vote.quest]);
-        before_.adminListed = enforcer.isAdmin(admins[_vote.startsAdmin]);
+        before_.adminListed = enforcer.isAdmin(admins[_named(_vote, _vote.startsAdmin)]);
         (, before_.defaultCurve) = vault.getBondingCurveConfig();
         if (!_hook(_vote)) return;
         _checkEveryVote(_vote, before_);
@@ -458,8 +468,9 @@ contract QuestVoteEnforcerFaultHandler is Test {
 
     /// An own vote is the wallet's manager redeeming the manager link; every other redeemer, the
     /// wallet included, is a delegate, held to the cap and to the window of the admin its
-    /// witnesses name (spec ADRs 0005, 0033, 0129). Only a delegated vote through a delegation
-    /// sets a flag, once per quest (spec ADRs 0004, 0033).
+    /// witnesses name, who holds both dates on the default curve (spec ADRs 0005, 0033, 0121,
+    /// 0129). Only a delegated vote through a delegation sets a flag, once per quest (spec ADRs
+    /// 0004, 0033).
     function _checkThePath(Vote memory _vote, Before memory _before) internal {
         bool own_ = _vote.kind == Kind.ManagerLink && _vote.redeemer == walletManager;
         if (own_) {
@@ -469,6 +480,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
             else ++delegatedVotes;
             if (_vote.value > CAP) ++delegatedAboveTheCap;
             if (_vote.startsAdmin != _vote.endsAdmin || !_before.adminListed) ++delegatedOnAnotherSchedule;
+            if (!_holdsOnTheDefaultCurve(_vote, _before.defaultCurve)) ++delegatedOnAnUnheldSchedule;
             uint256 start_ = _startOf(_vote.startsAdmin, _vote.quest);
             uint256 end_ = _endOf(_vote.startsAdmin, _vote.quest);
             // forge-lint: disable-next-line(block-timestamp) - the ghost mirrors the enforcer's window rule
@@ -513,8 +525,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
             QuestVoteEnforcer.Args({
                 questId: quests[_vote.quest],
                 entryIds: entries_,
-                startsOn: _witness(_startOf(_vote.startsAdmin, _vote.quest), 1, _vote.startsAdmin),
-                endsOn: _witness(_endOf(_vote.endsAdmin, _vote.quest), 2, _vote.endsAdmin)
+                startsOn: _witness(_startOf(_vote.startsAdmin, _vote.quest), 1, _named(_vote, _vote.startsAdmin)),
+                endsOn: _witness(_endOf(_vote.endsAdmin, _vote.quest), 2, _named(_vote, _vote.endsAdmin))
             })
         );
     }
@@ -528,6 +540,29 @@ contract QuestVoteEnforcerFaultHandler is Test {
         return QuestVoteEnforcer.ScheduleWitness({
             timestamp: bytes(vm.toString(_date == 0 ? _missing : _date)), admin: admins[_admin]
         });
+    }
+
+    /// The admin a witness names for the dates of `_datesAdmin`.
+    function _named(Vote memory _vote, uint256 _datesAdmin) internal pure returns (uint256) {
+        return _vote.unheld ? 1 - _datesAdmin : _datesAdmin;
+    }
+
+    /// Whether the admins the witnesses name hold the dates they carry, each on its schedule
+    /// triple, on the default curve read before the hook (spec ADR 0121).
+    function _holdsOnTheDefaultCurve(Vote memory _vote, uint256 _curve) internal view returns (bool) {
+        uint256 start_ = _startOf(_vote.startsAdmin, _vote.quest);
+        uint256 end_ = _endOf(_vote.endsAdmin, _vote.quest);
+        if (start_ == 0 || end_ == 0) return false;
+        address startsHolder_ = admins[_named(_vote, _vote.startsAdmin)];
+        address endsHolder_ = admins[_named(_vote, _vote.endsAdmin)];
+        return vault.getShares(startsHolder_, _scheduleTriple(_vote.quest, "starts_on", start_), _curve) > 0
+            && vault.getShares(endsHolder_, _scheduleTriple(_vote.quest, "ends_on", end_), _curve) > 0;
+    }
+
+    function _scheduleTriple(uint256 _quest, string memory _predicate, uint256 _date) internal view returns (bytes32) {
+        return vault.calculateTripleId(
+            quests[_quest], keccak256(bytes(_predicate)), vault.calculateAtomId(bytes(vm.toString(_date)))
+        );
     }
 
     function _startOf(uint256 _admin, uint256 _quest) internal pure returns (uint256) {
@@ -561,7 +596,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
 
 /// @notice The fault campaign's invariants over random call sequences, on the proxy as deployed,
 ///         across pauses and upgrades, one of which extends the layout (spec ADRs 0004, 0005,
-///         0033, 0039, 0110, 0114, 0128, 0129, 0134), and unit tests showing that the handler
+///         0033, 0039, 0110, 0114, 0121, 0128, 0129, 0134), and unit tests showing that the handler
 ///         accepts a clean vote on every path and that each fault is refused by its own check.
 contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
     QuestVoteEnforcerFaultHandler internal handler;
@@ -668,10 +703,12 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
     }
 
     /// Every delegated vote, the wallet's included, keeps to the cap and to the window of the one
-    /// listed admin its witnesses name (spec ADRs 0005, 0129).
+    /// listed admin its witnesses name, who holds both dates on the default curve (spec ADRs 0005,
+    /// 0121, 0129).
     function invariant_DelegatedVotesKeepTheirLimits() public view {
         assertEq(handler.delegatedAboveTheCap(), 0, "above the cap");
         assertEq(handler.delegatedOnAnotherSchedule(), 0, "two admins or an unlisted one");
+        assertEq(handler.delegatedOnAnUnheldSchedule(), 0, "dates the admin does not hold on the default curve");
         assertEq(handler.delegatedOutsideTheWindow(), 0, "outside the witnessed admin's window");
     }
 
@@ -769,17 +806,21 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         _assertRefused(
             Kind.Delegation, Redeemer.Delegate, Fault.TermOfAnotherQuest, QuestVoteEnforcer.NotAQuestEntry.selector
         );
+        _assertRefused(
+            Kind.Delegation, Redeemer.Delegate, Fault.UnheldSchedule, QuestVoteEnforcer.ScheduleNotHeld.selector
+        );
         assertEq(handler.ownVotes() + handler.delegatedVotes() + handler.managerLinkVotes(), 0);
     }
 
     /// An own vote has no cap and no window (spec ADR 0033): above the cap, on two admins'
-    /// witnesses or on another admin's schedule, it is accepted.
+    /// witnesses, on another admin's schedule or on dates its admin does not hold, it is accepted.
     function test_HandlerAcceptsAnOwnVoteAboveTheCapOnAnySchedule() public {
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.AboveTheCap));
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.TwoAdmins));
         handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.AnotherAdminsSchedule));
+        handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.UnheldSchedule));
         assertEq(handler.lastRefusal(), bytes4(0));
-        assertEq(handler.ownVotes(), 3);
+        assertEq(handler.ownVotes(), 4);
     }
 
     /// The refusals that come from state: a delegation already used on the quest, a disabled
