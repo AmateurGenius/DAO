@@ -216,6 +216,18 @@ contract MainnetLaunchForkTest is DelegationFork {
         script.deploy(deployer, 1155, c, SAFE, a);
     }
 
+    /// `--chain`, `--chain-id`, `FOUNDRY_CHAIN_ID` and foundry.toml's `chain_id` set the EVM's chain
+    /// id, which the pins read, while forge signs for the RPC's chain. A run against 1155 that the
+    /// EVM calls 13579, with another Safe and admin, is refused before the pins are skipped (B-1).
+    function test_RevertWhen_TheEvmChainIdIsNotTheRpcs() public {
+        vm.chainId(13579);
+        QuestVoteEnforcer.Config memory c = script.mainnetConfig();
+        address[] memory a = new address[](1);
+        a[0] = APP_ADMIN;
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.WrongChain.selector, 1155, 13579));
+        script.deploy(deployer, 13579, c, APP_ADMIN, a);
+    }
+
     /// Once the signers raise the threshold (spec ADR 0131), the same Safe still passes.
     function test_Deploy_AcceptsTheSafeAtTwoOfThree() public {
         vm.prank(SAFE);

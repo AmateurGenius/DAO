@@ -202,6 +202,18 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         script.deploy(deployer, 1155, c, safe, a);
     }
 
+    /// The other way round (B-1): a run against 13579 that the EVM calls 1155 is refused for its
+    /// chain before the pins compare anything, so the error names the cause.
+    function test_RevertWhen_TheEvmChainIdIsNotTheRpcs() public {
+        vm.chainId(1155);
+        QuestVoteEnforcer.Config memory c = script.mainnetConfig();
+        address mainnetSafe = script.MAINNET_SAFE();
+        address[] memory a = new address[](1);
+        a[0] = mainnetSafe;
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.WrongChain.selector, 13579, 1155));
+        script.deploy(deployer, 1155, c, mainnetSafe, a);
+    }
+
     /// `run` uses the script's constants: 3 days and 1 day on every chain.
     function test_Script_OffsetsAreThreeDaysAndOneDay() public view {
         assertEq(script.DELEGATE_OPENS(), 3 days);

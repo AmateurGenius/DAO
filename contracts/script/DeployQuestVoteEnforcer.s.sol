@@ -55,7 +55,8 @@ contract DeployQuestVoteEnforcer is Script {
         TimelockController timelock;
     }
 
-    /// @notice The RPC's chain is not `EXPECTED_CHAIN_ID`.
+    /// @notice The EVM's chain id is not `EXPECTED_CHAIN_ID`, or on a fork not the RPC's chain id,
+    ///         which forge signs for.
     error WrongChain(uint256 expected, uint256 actual);
     /// @notice `MULTIVAULT_ADDRESS`, the DelegationManager, or `SAFE_ADDRESS` on mainnet, holds no
     ///         code on this chain.
@@ -180,6 +181,15 @@ contract DeployQuestVoteEnforcer is Script {
         address safe,
         address[] memory admins
     ) public returns (Deployment memory deployment) {
+        // `--chain`, `--chain-id`, FOUNDRY_CHAIN_ID and foundry.toml's `chain_id` set the EVM's chain
+        // id, which the pins read, while forge signs for the RPC's chain: on a fork, the only way to
+        // a broadcast, the two must be the same, or a run against 1155 could skip the pins.
+        try vm.activeFork() returns (uint256) {
+            uint256 rpcChainId = _rpcChainId();
+            if (rpcChainId != block.chainid) revert WrongChain(rpcChainId, block.chainid);
+        } catch {
+            // No fork: a test without an RPC, which nothing can broadcast to.
+        }
         if (block.chainid != expectedChainId) revert WrongChain(expectedChainId, block.chainid);
         // Before any read of the chain, so a wrong setting is named for what it is.
         if (block.chainid == MAINNET_CHAIN_ID) _checkMainnetSettings(config, safe, admins);
@@ -332,6 +342,14 @@ contract DeployQuestVoteEnforcer is Script {
             if (!found) return false;
         }
         return true;
+    }
+
+    /// @dev The chain id the fork's RPC answers, which `vm.rpc` returns as big-endian bytes.
+    function _rpcChainId() private returns (uint256 id) {
+        bytes memory answer = vm.rpc("eth_chainId", "[]");
+        for (uint256 i; i < answer.length; ++i) {
+            id = (id << 8) | uint8(answer[i]);
+        }
     }
 
     /// @dev The address in `slot` of `account`'s storage.
