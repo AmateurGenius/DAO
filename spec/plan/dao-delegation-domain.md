@@ -1,6 +1,6 @@
 # Plan: a delegation for the whole DAO
 
-**Status:** plan, being built (user, 2026-12-15; ADR 0110, 2026-12-22): the contract change is built and tested, not deployed (ADR 0112); the predicate between levels is decided, read from the first upgrade (ADR 0120)
+**Status:** plan, being built (user, 2026-12-15; ADR 0110, 2026-12-22): the contract change is built, tested and reviewed, not deployed (ADR 0112); the enforcer reads `is subdomain of` from its first version (ADR 0134); it goes to 1155 on 2026-12-28 by the steps of Mainnet launch, with no testnet deployment (ADR 0139)
 
 ## Goal
 
@@ -29,7 +29,7 @@ domains become a tree:
 | Top of the tree             | the triple `(DAO, of, intuition.box)`                              |
 | Middle level                | the existing `Intuition.box Quest` atom (ADR 0123)                 |
 | DAO level's reach           | every DAO vote; the quest enforcer is the first to accept it       |
-| Predicate linking the levels | decided (ADR 0120): `best of` from a quest to the quests; `is a subdomain of` between domains, the DAO at the root, read from the first upgrade |
+| Predicate linking the levels | decided (ADR 0134): `is domain of` from the quests to the DAO's triple, `is subdomain of` from each quest to the quests, read by the first version; `best of` stays the proposal and the entry |
 
 ## Contract change (`QuestVoteEnforcer`)
 
@@ -40,16 +40,12 @@ domains become a tree:
   or the quest voted on. Any other domain still reverts `QuestNotInDomain` (ADR 0031 holds: no
   level comes from a triple anyone can create; the DAO and the collection are settings of the
   contract) (ADR 0112).
-- The quest's membership in the collection stays a triple check
-  `(quest, best of, Intuition.box Quest)` (`BEST_OF_ID`): `best of` stays the link of the quests
-  (ADR 0120). This version reads no predicate between the collection and the DAO (step 1 of ADR
-  0120). The first upgrade reads domains from the graph (step 2): every link between domains uses
-  `is a subdomain of`, the DAO at the root, and counts only if a listed admin holds shares on it.
-  The id of the `is a subdomain of` atom becomes a new setting of that version, which takes
-  effect only after the Timelock's 7-day delay (ADR 0110). Its setup runs inside the scheduled
-  upgrade and refuses any caller but the Timelock, so nobody else picks the predicate
-  (`contracts/SECURITY_REVIEW.md`, upgrade procedure). Delegations name the proxy, so they keep
-  working across the upgrade, those signed in step 1 with no new signature (ADR 0120).
+- A quest is one of the quests when `(quest, is subdomain of, Intuition.box Quest)` exists
+  (`SUBDOMAIN_OF_ID`, a setting set once by `initialize`, ADR 0134). A proposal,
+  `(quest, best of, Intuition.box Quest)` alone, gets no vote through the enforcer; entries keep
+  `best of`. This version reads no link between the quests and the DAO, whose id is a setting
+  (`DAO_ID`). Reading domains from the graph at any depth stays for a later upgrade (ADR 0120,
+  step 2). Delegations name the proxy, so they keep working across an upgrade.
 - `DAO_ID` and `COLLECTION_ID` are in every delegation's signed terms: an upgrade that changes
   either stops the delegations that name the old id. Both are final at the mainnet deployment.
 - Tests: a delegation on the DAO votes on any quest; on the collection, same; on one quest, that
@@ -64,22 +60,89 @@ domains become a tree:
 - Core: `inDomain` in `delegate-vote.ts` mirrors the contract; the manifest gains `daoId`.
 - Delegations page and "My delegates": the scope choice becomes "The whole DAO" (default),
   "Every quest", or one quest. Graph and candidates read `daoId` beside `collectionId`.
-- Testnet: redeploy the enforcer with the DAO triple and the testnet collection, re-seed, run the
-  e2e scenarios (CLAUDE.md: a transaction flow runs on 13579 first).
+- Testnet: none for this version. The DAO's Safe is the enforcer's only admin and exists on 1155
+  only, so the flows are tested on 1155 step by step after the deployment (ADR 0139, issue #102).
 
-## Mainnet setup (`packages/core/scripts/setup-mainnet.ts`)
+## Mainnet launch (2026-12-28)
 
-- Atoms "DAO", "of"; triple `(DAO, of, intuition.box)`; no "Quests" atom (ADR 0123). The link
-  `(Intuition.box Quest, is a subdomain of, DAO triple)` and its predicate atom belong to step 2
-  of ADR 0120: this version reads neither. Then the enforcer with `daoId`, then quests 1 and 2
-  (links to `intuition-box/quests`), schedules, rewards, the 20 values. Dry run, fork rehearsal,
-  then send.
+The setup of 2026-12-15 created the ontology, the two quests and the values, without the enforcer
+(Mainnet state, below). The enforcer goes to 1155 in the steps that follow. The lead developer
+signs every write on 1155: the Safe's batches in the Safe's interface, the deployment in the
+browser wallet. No script sends anything on 1155 (ADR 0138). Each batch is simulated as the Safe
+on a local anvil fork of 1155 before it is signed. The scripts of `packages/core` come with
+`feat/dao-domain-core`.
+
+1. **Fund the Safe** `0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658` with what the two batches below
+   print as their total.
+2. **The graph.** With no manifest on 1155 yet, the script takes the three atoms the deploy script
+   pins, and the app's admins, whose scheduled quests it files with their `is subdomain of` claim.
+   Both mainnet quests are scheduled by `0x868fE5943fc9F1f515b72601951eFA20B693Daf0`;
+   `0xf5004d3895b96c4371BB5773732c13ADCB746a19` also holds their dates, an address to identify
+   with Jérémy.
+
+   ```sh
+   cd packages/core && bun --env-file=<the app's .env> scripts/setup-enforcer-graph.ts --chain 1155 \
+     --safe 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658 --admins <VITE_QUEST_ADMINS on mainnet> \
+     --best-of 0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313 \
+     --starts-on 0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c \
+     --ends-on 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6 --out graph.json
+   ```
+
+   Then the same with `--simulate --rpc <a local anvil fork of 1155>`. Before the Safe signs, the
+   DAO id and the `is subdomain of` id the script prints must equal the deploy script's pins,
+   `0x4fc0ee92eced8378da061ab16b75a89e2de5d801b1978ca809eaedb700d0c6e4` and
+   `0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea`. The Safe imports
+   `graph.json` in its Transaction Builder and executes it.
+3. **The deployment.**
+
+   ```sh
+   cd contracts && EXPECTED_CHAIN_ID=1155 forge script script/DeployQuestVoteEnforcer.s.sol \
+     --rpc-url https://rpc.intuition.systems/http --sender 0xc634457aD68b037E2D5aA1C10c3930d7e4E2d551
+   ```
+
+   This simulates and prints the log. It must read "chain id 1155" and "settings: pinned for 1155
+   in the script", and list the Safe's three signers and no module. Then the same with
+   `--browser --broadcast --slow`, signed in the browser wallet.
+4. **The explorer.** The implementation, the Timelock and the proxy are verified on
+   https://explorer.intuition.systems, and each verification is confirmed through its API
+   (`/api/v2/smart-contracts/<address>`, `is_verified: true`).
+5. **The manifest.** `cd packages/core && bun scripts/write-enforcer-manifest.ts --chain 1155`
+   reads the broadcast record and the chain, prints the manifest, and stops on any difference
+   from the deployment the script makes. Before `--write`, its `hasVotingAccountId` and
+   `hasDelegationManagerId` must be the two predicates the graph batch created, which it finds on
+   the indexer by their labels. It names no `publisher`, since no earlier manifest of 1155 holds
+   one, so the app shares delegations from the owner's wallet. `--write` writes
+   `packages/core/deployments/1155.json`; its `timelockBlock` goes into
+   `TIMELOCK_DEPLOYMENT_BLOCK` for the raise. The app's `VITE_QUEST_ADMINS` includes the Safe.
+6. **The Safe schedules a quest.**
+
+   ```sh
+   cd packages/core && bun scripts/schedule-quest-as-safe.ts --chain 1155 --enforcer <the proxy> \
+     --safe 0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658 --quest <the quest's id> \
+     --start YYYY-MM-DD --end YYYY-MM-DD --out schedule.json
+   ```
+
+   Then the same with `--simulate --rpc <a local anvil fork of 1155>`, then the Safe signs
+   `schedule.json`.
+7. **The votes**, from small amounts (issue #102): an own vote at any time; a delegated vote only
+   inside the quest's window, for the quest of 2026-12-28 to 2027-01-03 from 2026-12-31
+   00:00:00 UTC to 2027-01-02 23:59:59 UTC.
+
+After the launch, the Safe raises the Timelock's delay to 7 days with the two transactions
+`contracts/script/RaiseUpgradeDelay.s.sol` prints (ADRs 0132, 0141). Finding C-2 of
+`contracts/SECURITY_REVIEW.md` is open before it.
+
+Rehearsed on a local fork of 1155, the Safe and the lead developer's wallet impersonated: step 2;
+step 3 broadcast with `--unlocked` in place of `--browser`; step 5 without `--write`, on that
+broadcast record; step 6 on the deployment step 3 made. The votes, the pause and the upgrade run in
+`contracts/test/fork/MainnetLaunch.fork.t.sol`. Not rehearsed: the browser wallet's signatures,
+the import of a batch file in the Safe's interface, and the explorer's verification on 1155.
 
 ## Open
 
-- **Decided by ADR 0120**: the predicate between levels. `best of` stays the link from a quest
-  to the quests and from an entry to its quest; every link between domains uses
-  `is a subdomain of`, the DAO at the root, read from the first upgrade.
+- **Decided by ADR 0134**: the predicates between levels. `is domain of` links the quests to the
+  DAO's triple and `is subdomain of` each quest to the quests; `best of` stays the proposal and
+  the entry. The enforcer reads `is subdomain of` from its first version.
 - Whether a delegation on the whole DAO reaches a new domain by itself, or asks the member first
   (ADR 0120, issue #96).
 - Whether values (and later budget lines, members) are claimed against the DAO triple rather than
