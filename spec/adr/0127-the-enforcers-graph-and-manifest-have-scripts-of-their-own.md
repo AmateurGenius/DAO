@@ -127,5 +127,5 @@ named the contract its transaction created.
   the app creates it when the admin schedules (ADR 0134).
 - The manifest's `deployTx` and `deployBlock` are the proxy's creation as its receipt records it,
   which differs from forge's entry whenever forge writes the hashes crosswise.
-- The raise reads its `TIMELOCK_DEPLOYMENT_BLOCK` from the manifest's `timelockBlock`, since the
-  broadcast record stays in an ignored folder of the checkout that deployed.
+- The raise's `TIMELOCK_DEPLOYMENT_BLOCK` takes its value from the manifest's `timelockBlock`, since
+  the broadcast record stays in an ignored folder of the checkout that deployed.
