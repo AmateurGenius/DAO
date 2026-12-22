@@ -18,13 +18,14 @@ import {SimpleFactory} from "@delegation-framework/utils/SimpleFactory.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 import {EnforcerProxy} from "../utils/EnforcerProxy.sol";
+import {PermissiveEnforcerMock} from "../mocks/PermissiveEnforcerMock.sol";
 
 /// @notice Fork suite of the delegation manager (spec/plan/delegation-account.md, ADRs 0032-0034)
 ///         on Intuition testnet 13579: voting accounts and delegation managers deployed by the
 ///         canonical SimpleFactory at their derived addresses, browser keys that sign delegations
-///         and submit their DM's user operations themselves, the manager link, own votes, the
-///         brief's chain (owners to Saulo to Z) and every revocation, through the enforcer's proxy
-///         (spec ADR 0110). Runs only when
+///         and submit their DM's user operations themselves, the manager link with the
+///         framework's three caveats (spec ADR 0130), own votes, the brief's chain (owners to Saulo
+///         to Z) and every revocation, through the enforcer's proxy (spec ADR 0110). Runs only when
 ///         `INTUITION_TESTNET_RPC` is set, against a local anvil fork; skipped otherwise.
 contract DelegationManagerForkTest is Test {
     // The indexed testnet MultiVault (spec ADR 0003).
@@ -34,6 +35,17 @@ contract DelegationManagerForkTest is Test {
     SimpleFactory internal constant FACTORY = SimpleFactory(0x69Aa2f9fe1572F1B640E1bbc512f5c3a734fc77c);
     address internal constant MULTISIG_IMPL = 0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7;
     IEntryPoint internal constant ENTRY_POINT = IEntryPoint(0x0000000071727De22E5E9d8BAf0edAc6f37da032);
+    // The framework's caveats every manager link carries after the enforcer (spec ADR 0130), and
+    // their code hashes, read with `cast codehash` on 13579 and 1155 (the same on both), 2026-12-22.
+    address internal constant ALLOWED_TARGETS = 0x7F20f61b1f09b08D970938F6fa563634d65c4EeB;
+    address internal constant ALLOWED_METHODS = 0x2c21fD0Cb9DC8445CB3fb0DC5E7Bb0Aca01842B5;
+    address internal constant ALLOWED_CALLDATA = 0xc2b0d624c1c4319760C96503BA27C347F3260f55;
+    bytes32 internal constant ALLOWED_TARGETS_CODEHASH =
+        0x70e128c26997cf42e91e128d24465d23f86e569fec044d304cefc93044f46600;
+    bytes32 internal constant ALLOWED_METHODS_CODEHASH =
+        0xe249051b4b4239edfbefe4b8c6cae88c4bb5316b4abadc2c8c2519a022be215a;
+    bytes32 internal constant ALLOWED_CALLDATA_CODEHASH =
+        0x26a87ea53c698e47fbea2566d50d18964062d0c74bd0baebc60316393461bf84;
 
     /// The DM's CREATE2 salt, version 1 (spec ADR 0036).
     bytes32 internal constant DM_SALT = keccak256("quest.delegation-manager.v1");
@@ -103,6 +115,9 @@ contract DelegationManagerForkTest is Test {
         assertGt(address(MANAGER).code.length, 0, "DelegationManager missing");
         assertGt(address(FACTORY).code.length, 0, "SimpleFactory missing");
         assertGt(MULTISIG_IMPL.code.length, 0, "MultiSigDeleGatorImpl missing");
+        assertEq(ALLOWED_TARGETS.codehash, ALLOWED_TARGETS_CODEHASH, "AllowedTargetsEnforcer drift");
+        assertEq(ALLOWED_METHODS.codehash, ALLOWED_METHODS_CODEHASH, "AllowedMethodsEnforcer drift");
+        assertEq(ALLOWED_CALLDATA.codehash, ALLOWED_CALLDATA_CODEHASH, "AllowedCalldataEnforcer drift");
         (, curveId) = VAULT.getBondingCurveConfig();
 
         address fixtures = makeAddr("fixtureCreator");
@@ -422,14 +437,14 @@ contract DelegationManagerForkTest is Test {
     /// wallet), as its own DM the enforcer refuses a manager link not from the wallet's VA.
     function test_Fork_RevertWhen_TheKeySignsAManagerLink() public {
         Delegation memory asVa = _sign(
-            max.keyPk, _delegation(max.va, saulo.dm, ROOT_AUTHORITY, _only(_managerQve(max.wallet, saulo.dm)), 50)
+            max.keyPk, _delegation(max.va, saulo.dm, ROOT_AUTHORITY, _managerCaveats(max.wallet, saulo.dm), 50)
         );
         bytes[] memory ctx = _asList(_context(_chain1(asVa), _args(quest)));
         vm.expectRevert(IDelegationManager.InvalidERC1271Signature.selector);
         _redeemAs(saulo.dm, ctx, _asList(_depositExec(max.wallet, triple1, VOTE)));
 
         Delegation memory asDm = _sign(
-            max.keyPk, _delegation(max.dm, saulo.dm, ROOT_AUTHORITY, _only(_managerQve(max.wallet, saulo.dm)), 51)
+            max.keyPk, _delegation(max.dm, saulo.dm, ROOT_AUTHORITY, _managerCaveats(max.wallet, saulo.dm), 51)
         );
         ctx = _asList(_context(_chain1(asDm), _args(quest)));
         vm.expectRevert(
@@ -441,7 +456,7 @@ contract DelegationManagerForkTest is Test {
     /// Someone's VA signs a manager link naming Max's wallet: the enforcer recomputes Max's VA.
     function test_Fork_RevertWhen_AnotherVASignsAManagerLinkForMax() public {
         Delegation memory forged =
-            _sign(saulo.pk, _delegation(saulo.va, saulo.dm, ROOT_AUTHORITY, _only(_managerQve(max.wallet, saulo.dm)), 52));
+            _sign(saulo.pk, _delegation(saulo.va, saulo.dm, ROOT_AUTHORITY, _managerCaveats(max.wallet, saulo.dm), 52));
         bytes[] memory ctx = _asList(_context(_chain1(forged), _args(quest)));
         vm.expectRevert(
             abi.encodeWithSelector(QuestVoteEnforcer.ManagerLinkNotFromVotingAccount.selector, saulo.va, max.va)
@@ -467,6 +482,92 @@ contract DelegationManagerForkTest is Test {
         bytes[] memory ctx = _asList(_context(_chain1(_link(max)), _args(quest)));
         vm.expectRevert(IDelegationManager.InvalidDelegate.selector);
         _redeemAs(saulo.dm, ctx, _asList(_depositExec(max.wallet, triple1, VOTE)));
+    }
+
+    ////////////////////////////// The framework's caveats on the manager link (spec ADR 0130) //////////////////////////////
+
+    /// The manager link carries ADR 0130's table byte for byte, in its order: the core builds and
+    /// verifies it the same way.
+    function test_Fork_ManagerLink_CarriesTheFrameworksThreeCaveatsInOrder() public view {
+        Caveat[] memory c = _link(max).caveats;
+        assertEq(c.length, 4);
+        assertEq(c[0].enforcer, address(enforcer));
+        assertEq(c[1].enforcer, ALLOWED_TARGETS);
+        assertEq(c[1].terms, abi.encodePacked(address(VAULT)));
+        assertEq(c[2].enforcer, ALLOWED_METHODS);
+        assertEq(c[2].terms, hex"2fb1d270dea9423a");
+        assertEq(c[3].enforcer, ALLOWED_CALLDATA);
+        assertEq(c[3].terms, abi.encodePacked(uint256(4), uint256(uint160(max.wallet))));
+        for (uint256 i; i < c.length; ++i) {
+            assertEq(c[i].args, "");
+        }
+    }
+
+    /// The Timelock runs an upgrade to a version whose every hook passes (its 7-day delay is the
+    /// enforcer fork suite's, `_upgradeThroughTheTimelock`).
+    function _upgradeToAPermissiveVersion() internal {
+        address timelock = makeAddr("timelock");
+        address permissive = address(new PermissiveEnforcerMock(timelock));
+        vm.prank(timelock);
+        enforcer.upgradeToAndCall(permissive, "");
+    }
+
+    /// Behind a version whose hooks all pass, a delegation signed before the upgrade moves none of
+    /// the voting account's TRUST out: a transfer, a call to the voting account itself, another
+    /// vault method and a deposit for another receiver, single or batch, each revert on one of the
+    /// framework's caveats. A deposit for the owner still goes through: the residual ADR 0130
+    /// leaves to the members watching the Timelock.
+    function test_Fork_APermissiveVersionCanOnlyDepositForTheOwner() public {
+        Delegation memory toSaulo = _delegate(max, saulo.dm, COLLECTION, CAP, 1);
+        // Saulo lets Max's voting account deposit for him: the vault alone would take it.
+        vm.prank(saulo.wallet);
+        VAULT.approve(max.va, 1);
+        _upgradeToAPermissiveVersion();
+        bytes[] memory ctx = _asList(_context(_chain2(toSaulo, _link(max)), _args(quest)));
+        uint256 budget = max.va.balance;
+
+        vm.expectRevert(bytes("AllowedTargetsEnforcer:target-address-not-allowed"));
+        _redeemAs(saulo.dm, ctx, _asList(abi.encodePacked(saulo.wallet, budget, "")));
+
+        bytes memory takeOver = abi.encodeCall(HybridDeleGator.transferOwnership, (saulo.wallet));
+        vm.expectRevert(bytes("AllowedTargetsEnforcer:target-address-not-allowed"));
+        _redeemAs(saulo.dm, ctx, _asList(abi.encodePacked(max.va, uint256(0), takeOver)));
+
+        bytes memory redeemExec = abi.encodePacked(
+            address(VAULT), uint256(0), abi.encodeCall(IMultiVault.redeem, (max.wallet, triple1, curveId, 1, 0))
+        );
+        vm.expectRevert(bytes("AllowedMethodsEnforcer:method-not-allowed"));
+        _redeemAs(saulo.dm, ctx, _asList(redeemExec));
+
+        vm.expectRevert(bytes("AllowedCalldataEnforcer:invalid-calldata"));
+        _redeemAs(saulo.dm, ctx, _asList(_depositExec(saulo.wallet, triple1, budget)));
+
+        vm.expectRevert(bytes("AllowedCalldataEnforcer:invalid-calldata"));
+        _redeemAs(saulo.dm, ctx, _asList(_depositBatchExec(saulo.wallet, triple1, budget)));
+
+        assertEq(max.va.balance, budget, "the voting account paid");
+        assertEq(HybridDeleGator(payable(max.va)).owner(), max.wallet, "the voting account changed hands");
+        assertEq(VAULT.getShares(saulo.wallet, triple1, curveId), 0, "shares on the delegate");
+
+        _redeemAs(saulo.dm, ctx, _asList(_depositExec(max.wallet, triple1, VOTE)));
+        assertEq(budget - max.va.balance, VOTE, "the deposit for the owner did not go through");
+        assertGt(VAULT.getShares(max.wallet, triple1, curveId), 0, "shares not on the owner's wallet");
+    }
+
+    /// The control: the same version drains a voting account whose manager link carries the
+    /// enforcer alone, as before ADR 0130. The framework's caveats are what stops it above.
+    function test_Fork_APermissiveVersionDrainsALinkWithoutTheCaveats() public {
+        Delegation memory bare =
+            _sign(max.pk, _delegation(max.va, max.dm, ROOT_AUTHORITY, _only(_managerQve(max.wallet, max.dm)), 60));
+        Delegation memory toSaulo =
+            _sign(max.keyPk, _delegation(max.dm, saulo.dm, _hash(bare), _only(_qve(max.wallet, COLLECTION, CAP)), 61));
+        _upgradeToAPermissiveVersion();
+        uint256 budget = max.va.balance;
+        uint256 sauloBefore = saulo.wallet.balance;
+        bytes[] memory ctx = _asList(_context(_chain2(toSaulo, bare), _args(quest)));
+        _redeemAs(saulo.dm, ctx, _asList(abi.encodePacked(saulo.wallet, budget, "")));
+        assertEq(max.va.balance, 0, "the voting account kept its TRUST");
+        assertEq(saulo.wallet.balance - sauloBefore, budget, "the delegate did not take the budget");
     }
 
     ////////////////////////////// Revocation //////////////////////////////
@@ -623,7 +724,7 @@ contract DelegationManagerForkTest is Test {
         Delegation memory old = _delegateLinked(max, saulo, COLLECTION, CAP, 1);
         assertTrue(_op(saulo.va, saulo.pk, abi.encodeCall(DeleGatorCore.disableDelegation, (_link(saulo))), saulo.wallet));
         managerLinkOf[saulo.wallet] = abi.encode(
-            _sign(saulo.pk, _delegation(saulo.va, saulo.dm, ROOT_AUTHORITY, _only(_managerQve(saulo.wallet, saulo.dm)), 1))
+            _sign(saulo.pk, _delegation(saulo.va, saulo.dm, ROOT_AUTHORITY, _managerCaveats(saulo.wallet, saulo.dm), 1))
         );
         assertTrue(_op(max.dm, max.keyPk, abi.encodeCall(DeleGatorCore.disableDelegation, (old)), max.key));
         Delegation memory followed = _delegateLinked(max, saulo, COLLECTION, CAP, 2);
@@ -649,9 +750,9 @@ contract DelegationManagerForkTest is Test {
         u.dm = _deployDm(u.wallet);
         assertTrue(_op(u.dm, u.pk, abi.encodeCall(MultiSigDeleGator.addSigner, (u.key)), u.wallet), "addSigner failed");
 
-        // 4. The manager link, signed by the wallet through the VA.
+        // 4. The manager link, signed by the wallet through the VA, with its four caveats.
         managerLinkOf[u.wallet] = abi.encode(
-            _sign(u.pk, _delegation(u.va, u.dm, ROOT_AUTHORITY, _only(_managerQve(u.wallet, u.dm)), 0))
+            _sign(u.pk, _delegation(u.va, u.dm, ROOT_AUTHORITY, _managerCaveats(u.wallet, u.dm), 0))
         );
     }
 
@@ -729,6 +830,22 @@ contract DelegationManagerForkTest is Test {
 
     function _managerQve(address wallet, address dm) internal view returns (Caveat memory) {
         return Caveat({enforcer: address(enforcer), terms: abi.encode(wallet, COLLECTION, MANAGER_CAP, dm), args: ""});
+    }
+
+    /// The manager link's caveats (spec ADR 0130): the enforcer, then three of the framework's that
+    /// no upgrade of the enforcer changes, each with empty args: the MultiVault as the only target,
+    /// `deposit` and `depositBatch` as the only methods, and the wallet as the first argument of
+    /// both, the receiver.
+    function _managerCaveats(address wallet, address dm) internal view returns (Caveat[] memory list) {
+        list = new Caveat[](4);
+        list[0] = _managerQve(wallet, dm);
+        list[1] = Caveat({enforcer: ALLOWED_TARGETS, terms: abi.encodePacked(address(VAULT)), args: ""});
+        list[2] = Caveat({
+            enforcer: ALLOWED_METHODS,
+            terms: abi.encodePacked(IMultiVault.deposit.selector, IMultiVault.depositBatch.selector),
+            args: ""
+        });
+        list[3] = Caveat({enforcer: ALLOWED_CALLDATA, terms: abi.encode(uint256(4), wallet), args: ""});
     }
 
     /// The owner's DM to `delegateDm`, signed by the owner's browser key, under the manager link.
@@ -857,6 +974,21 @@ contract DelegationManagerForkTest is Test {
 
     function _depositExec(address receiver, bytes32 termId, uint256 amount) internal view returns (bytes memory) {
         return abi.encodePacked(address(VAULT), amount, abi.encodeCall(IMultiVault.deposit, (receiver, termId, curveId, 0)));
+    }
+
+    /// A one-term `depositBatch` of `amount` on `termId` for `receiver`.
+    function _depositBatchExec(address receiver, bytes32 termId, uint256 amount) internal view returns (bytes memory) {
+        bytes32[] memory termIds = new bytes32[](1);
+        termIds[0] = termId;
+        uint256[] memory curveIds = new uint256[](1);
+        curveIds[0] = curveId;
+        uint256[] memory assets = new uint256[](1);
+        assets[0] = amount;
+        return abi.encodePacked(
+            address(VAULT),
+            amount,
+            abi.encodeCall(IMultiVault.depositBatch, (receiver, termIds, curveIds, assets, new uint256[](1)))
+        );
     }
 
     function _asList(bytes memory item) internal pure returns (bytes[] memory list) {
