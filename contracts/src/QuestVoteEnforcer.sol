@@ -164,7 +164,8 @@ contract QuestVoteEnforcer is
     error NotAQuestEntry(bytes32 termId, bytes32 entryId, bytes32 questId);
     /// @notice `(quest, best of, collection)` does not exist (spec ADR 0008).
     error QuestNotInCollection(bytes32 questId);
-    /// @notice The domain is neither the collection (depth 0) nor the quest voted on (depth 1).
+    /// @notice The domain is neither the DAO (depth 0), the collection (depth 1) nor the quest voted
+    ///         on (depth 2) (spec ADR 0112).
     error QuestNotInDomain(bytes32 questId, bytes32 domainId);
     /// @notice A delegated execution calls `redeem` or `redeemBatch` (spec ADR 0004).
     error DelegateCannotRedeem(address redeemer, address wallet);
