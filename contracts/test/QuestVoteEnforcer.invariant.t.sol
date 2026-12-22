@@ -8,12 +8,13 @@ import {ModeLib} from "@erc7579/lib/ModeLib.sol";
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 import {MockMultiVault} from "./mocks/MockMultiVault.sol";
+import {QuestVoteEnforcerV2Mock} from "./mocks/QuestVoteEnforcerV2Mock.sol";
 import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 
 /// @notice Drives random owner and delegated executions through three delegations of one wallet
-///         on two quests, random clock moves, admin listing changes and cap choices, each hook run
-///         as the DelegationManager runs it, and records ghosts for the properties of spec ADRs
-///         0004 and 0005.
+///         on two quests, random clock moves, admin listing changes, cap choices, pauses and
+///         upgrades, each hook run as the DelegationManager runs it, and records ghosts for the
+///         properties of spec ADRs 0004, 0005 and 0110.
 contract QuestVoteEnforcerHandler is Test {
     uint256 internal constant CURVE_ID = 1;
     uint256 internal constant CAP = 1 ether;
@@ -31,6 +32,8 @@ contract QuestVoteEnforcerHandler is Test {
     uint256 internal end;
     bytes32[3] internal hashes;
     address[3] internal delegates;
+    /// The two implementations the Timelock switches between: the same storage and rules.
+    address[2] internal implementations;
 
     /// @notice Accepted delegated executions per (delegation, quest) (ghost; ADR 0004 says at most one).
     mapping(bytes32 => mapping(bytes32 => uint256)) public delegatedUses;
@@ -40,9 +43,13 @@ contract QuestVoteEnforcerHandler is Test {
     uint256 public delegatedAboveCap;
     uint256 public delegatedWithUnlistedAdmin;
     uint256 public flagsSetByOwner;
+    /// @notice Executions accepted while paused (ghost; ADR 0110 says none) and refused while paused.
+    uint256 public acceptedWhilePaused;
+    uint256 public refusedWhilePaused;
     /// @notice Accepted executions (ghosts): the campaign is not vacuous.
     uint256 public ownerExecutions;
     uint256 public delegatedVotes;
+    uint256 public upgrades;
 
     constructor(
         MockMultiVault _vault,
@@ -71,6 +78,7 @@ contract QuestVoteEnforcerHandler is Test {
         }
         hashes = [keccak256("delegation 1"), keccak256("delegation 2"), keccak256("delegation 3")];
         delegates = [makeAddr("delegate1"), makeAddr("delegate2"), makeAddr("subDelegate")];
+        implementations = [address(new QuestVoteEnforcer()), address(new QuestVoteEnforcerV2Mock())];
     }
 
     /// @notice Moves the clock from before the start to after the end.
@@ -79,17 +87,36 @@ contract QuestVoteEnforcerHandler is Test {
         uint256 closes = end - enforcer.DELEGATE_CLOSES();
         // One warp in four goes anywhere from a day before the start to a day after the end; the
         // others stay inside the window, so every run also reaches accepted delegated votes.
-        if (seed % 4 == 0) vm.warp(bound(seed, start - 1 days, end + 1 days));
+        if (_roll(seed) % 4 == 0) vm.warp(bound(seed, start - 1 days, end + 1 days));
         else vm.warp(bound(seed, opens, closes));
     }
 
     /// @notice The enforcer's owner lists or delists the schedule admin.
     function setAdminListed(uint256 seed) external {
         // Delisted on one call in eight, listed otherwise: both states recur in every long run.
-        bool listed = seed % 8 != 0;
+        bool listed = _roll(seed) % 8 != 0;
         if (enforcer.isAdmin(admin) == listed) return;
         vm.prank(enforcerOwner);
         enforcer.setAdmin(admin, listed);
+    }
+
+    /// @notice The Safe's two powers: the pauser pauses or unpauses, and on half of the calls the
+    ///         Timelock also upgrades the proxy to one of the two implementations.
+    function govern(uint256 seed) external {
+        uint256 roll = _roll(seed);
+        // Paused on one call in eight, unpaused otherwise, so a pause lasts until the next call:
+        // the campaign stays mostly unpaused and every run still accepts delegated votes.
+        bool paused = roll % 8 == 0;
+        if (enforcer.paused() != paused) {
+            vm.prank(enforcer.pauser());
+            if (paused) enforcer.pause();
+            else enforcer.unpause();
+        }
+        if ((roll >> 3) % 2 == 0) {
+            vm.prank(enforcer.timelock());
+            enforcer.upgradeToAndCall(implementations[(roll >> 4) % 2], "");
+            ++upgrades;
+        }
     }
 
     /// @notice A delegated execution: any delegation, quest, redeemer, value, deposit or redemption.
@@ -99,7 +126,7 @@ contract QuestVoteEnforcerHandler is Test {
         bytes32 hash = hashes[hashSeed % 3];
         uint256 q = questSeed % 2;
         // A redemption on one call in eight; values up to 1.5 caps, so a third exceed the cap.
-        bool redeem = kindSeed % 8 == 0;
+        bool redeem = _roll(kindSeed) % 8 == 0;
         value = bound(value, 0, CAP + CAP / 2);
         bool listed = enforcer.isAdmin(admin);
         if (!_hook(hash, q, _exec(q, value, redeem), delegates[redeemerSeed % 3])) return;
@@ -119,7 +146,10 @@ contract QuestVoteEnforcerHandler is Test {
         bytes32 hash = hashes[hashSeed % 3];
         uint256 q = questSeed % 2;
         bool before = enforcer.isUsed(manager, hash, quests[q]);
-        assertTrue(_hook(hash, q, _exec(q, bound(value, 0, 10 * CAP), redeem), wallet), "owner refused");
+        bool accepted = _hook(hash, q, _exec(q, bound(value, 0, 10 * CAP), redeem), wallet);
+        // While paused the owner's path is refused too, which `_hook` records.
+        if (enforcer.paused()) return;
+        assertTrue(accepted, "owner refused");
         ++ownerExecutions;
         if (!before && enforcer.isUsed(manager, hash, quests[q])) ++flagsSetByOwner;
     }
@@ -127,6 +157,28 @@ contract QuestVoteEnforcerHandler is Test {
     /// @notice Total accepted delegated executions on one (delegation, quest) pair.
     function usesOf(uint256 h, uint256 q) external view returns (uint256) {
         return delegatedUses[hashes[h]][quests[q]];
+    }
+
+    /// @notice Whether the enforcer is paused now.
+    function isPaused() external view returns (bool) {
+        return enforcer.paused();
+    }
+
+    /// @notice The proxy the handler drives.
+    function enforcerProxy() external view returns (QuestVoteEnforcer) {
+        return enforcer;
+    }
+
+    /// @notice Whether a pair that was ever used still reads as used.
+    function flagKept(uint256 h, uint256 q) external view returns (bool) {
+        return delegatedUses[hashes[h]][quests[q]] == 0 || enforcer.isUsed(manager, hashes[h], quests[q]);
+    }
+
+    /// The seed a branch is chosen by, hashed: the fuzzer favors round seeds (0, timestamps, 1e18),
+    /// most of them multiples of small powers of two, which would keep one branch for whole runs
+    /// (paused, delisted, outside the window) and leave runs with no accepted delegated vote.
+    function _roll(uint256 seed) internal pure returns (uint256) {
+        return uint256(keccak256(abi.encode(seed)));
     }
 
     function _exec(uint256 q, uint256 value, bool redeem) internal view returns (bytes memory) {
@@ -145,10 +197,13 @@ contract QuestVoteEnforcerHandler is Test {
         bytes32 domain = hash == hashes[1] ? enforcer.DAO_ID() : enforcer.COLLECTION_ID();
         bytes memory terms = abi.encode(wallet, domain, CAP);
         bytes memory args = _args(quests[q]);
+        bool paused = enforcer.paused();
         vm.prank(manager);
         try enforcer.beforeHook(terms, args, ModeLib.encodeSimpleSingle(), exec, hash, address(0), redeemer) {
+            if (paused) ++acceptedWhilePaused;
             return true;
         } catch {
+            if (paused) ++refusedWhilePaused;
             return false;
         }
     }
@@ -168,7 +223,7 @@ contract QuestVoteEnforcerHandler is Test {
 }
 
 /// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005), on
-///         the proxy as deployed (spec ADR 0110).
+///         the proxy as deployed, across pauses and upgrades (spec ADR 0110).
 contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -277,6 +332,20 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.flagsSetByOwner(), 0);
     }
 
+    /// While paused, no vote passes, the owner's or a delegate's (ADR 0110).
+    function invariant_NoVoteWhilePaused() public view {
+        assertEq(handler.acceptedWhilePaused(), 0);
+    }
+
+    /// No pause and no upgrade clears a use flag (ADRs 0004, 0110).
+    function invariant_NoFlagIsEverCleared() public view {
+        for (uint256 h; h < 3; ++h) {
+            for (uint256 q; q < 2; ++q) {
+                assertTrue(handler.flagKept(h, q));
+            }
+        }
+    }
+
     /// Every run of the campaign reaches both paths: the invariants above are not vacuous.
     function afterInvariant() public view {
         assertGt(handler.delegatedVotes(), 0, "no delegated vote accepted in this run");
@@ -290,5 +359,29 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.ownerExecutions(), 1);
         assertEq(handler.delegatedVotes(), 1);
         assertEq(handler.usesOf(0, 0), 1);
+    }
+
+    /// The pause and upgrade actions are not vacuous: while paused both paths are refused, the
+    /// pause survives the upgrade, and after an unpause both accept again and the flag set before
+    /// is still read.
+    function test_HandlerPausesAndUpgrades() public {
+        handler.delegated(0, 0, 0, 0.5 ether, 1);
+        // `govern`'s hashed seeds: 5 pauses and upgrades to the V2 mock, 2 unpauses only.
+        handler.govern(5);
+        assertTrue(handler.isPaused());
+        assertEq(handler.upgrades(), 1);
+        assertEq(QuestVoteEnforcerV2Mock(address(handler.enforcerProxy())).version(), 2);
+        handler.owner(0, 0, 1 ether, false);
+        handler.delegated(0, 1, 0, 0.5 ether, 1);
+        assertEq(handler.refusedWhilePaused(), 2);
+        handler.govern(2);
+        assertFalse(handler.isPaused());
+        assertEq(handler.upgrades(), 1);
+        handler.owner(0, 0, 1 ether, false);
+        handler.delegated(0, 1, 0, 0.5 ether, 1);
+        assertEq(handler.ownerExecutions(), 1);
+        assertEq(handler.delegatedVotes(), 2);
+        assertTrue(handler.flagKept(0, 0) && handler.flagKept(0, 1));
+        assertEq(handler.acceptedWhilePaused(), 0);
     }
 }
