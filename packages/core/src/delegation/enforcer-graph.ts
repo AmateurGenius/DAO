@@ -425,17 +425,18 @@ export interface SafeBatchFile {
 
 /** The calls as one batch for the Safe's interface, each value in wei (ADR 0138). */
 export function safeBatchFile(
-  chainId: EnforcerGraphChain,
+  chainId: number,
   safe: Address,
   calls: readonly EnforcerGraphCall[],
   createdAt: number,
+  name: string,
 ): SafeBatchFile {
   return {
     version: "1.0",
     chainId: String(chainId),
     createdAt,
     meta: {
-      name: "The enforcer's graph",
+      name,
       description: calls.map(({ what }) => what).join("; "),
       createdFromSafeAddress: safe,
     },

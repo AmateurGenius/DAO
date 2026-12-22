@@ -36,8 +36,6 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createPublicClient,
-  createTestClient,
-  createWalletClient,
   formatEther,
   getAddress,
   http,
@@ -79,6 +77,7 @@ import {
   INTUITION_NETWORKS,
   setNetworkResolver,
 } from "../src/intuition/network";
+import { runAsTheSafe } from "./safe-fork";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE =
@@ -448,11 +447,11 @@ if (SAFE) {
   if (OUT) {
     writeFileSync(
       OUT,
-      `${JSON.stringify(safeBatchFile(chainId, SAFE, calls, Date.now()), null, 2)}\n`,
+      `${JSON.stringify(safeBatchFile(chainId, SAFE, calls, Date.now(), "The enforcer's graph"), null, 2)}\n`,
     );
     console.log(`Wrote the batch to ${OUT}.`);
   }
-  if (SIMULATE) await runAsTheSafe(SAFE, calls);
+  if (SIMULATE) await simulate(SAFE);
   else
     console.log(
       "Not simulated: run it with --simulate against a local fork before signing.",
@@ -462,49 +461,18 @@ if (SAFE) {
   process.exit(0);
 }
 
-/** Runs the calls from the Safe's address on a local anvil fork, then checks the graph. */
-async function runAsTheSafe(safe: Address, batch: EnforcerGraphCall[]) {
-  const version = await client.request({ method: "web3_clientVersion" });
-  if (!version.toLowerCase().startsWith("anvil"))
-    fail(`--simulate runs on a local anvil fork, not on ${version}`);
-  // A fork reads the remote chain's state on first use, which takes time.
-  const fork = http(RPC, { timeout: 300_000 });
-  const test = createTestClient({
+/** Runs the batch from the Safe's address on the local fork, then checks the graph. */
+async function simulate(safe: Address) {
+  await runAsTheSafe({
+    rpc: RPC ?? fail("--simulate needs --rpc, the local fork's url"),
     chain: network.chain,
-    mode: "anvil",
-    transport: fork,
-  });
-  const wallet = createWalletClient({ chain: network.chain, transport: fork });
-  await test.impersonateAccount({ address: safe });
-  // The fork only: the real Safe receives the costs before the batch runs.
-  if ((await client.getBalance({ address: safe })) < total)
-    await test.setBalance({ address: safe, value: total });
-  const before = await client.getBalance({ address: safe });
-  for (const call of batch) {
-    // On the chain the signer who executes the batch pays its gas and the
-    // Safe only the values: a zero gas price on the fork keeps that split.
-    await test.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
-    const hash = await wallet.sendTransaction({
-      account: safe,
-      to: call.to,
-      data: call.data,
-      value: call.value,
-      gasPrice: 0n,
-    });
-    const receipt = await client.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success")
-      fail(`as the Safe on the fork, "${call.what}" reverted: ${hash}`);
-    for (const id of call.creates)
-      if (!(await isCreated(id)))
-        fail(`as the Safe on the fork, "${call.what}" did not create ${id}`);
-    console.log(`  ran as the Safe on the fork: ${call.what}`);
-  }
-  await test.stopImpersonatingAccount({ address: safe });
-  const paid = before - (await client.getBalance({ address: safe }));
-  if (paid !== total)
-    fail(
-      `as the Safe on the fork, the batch cost ${trust(paid)}, not ${trust(total)}`,
-    );
+    multivault: MV,
+    safe,
+    calls,
+    trust,
+  }).catch((error: unknown) =>
+    fail(error instanceof Error ? error.message : String(error)),
+  );
   await checkDone("After the batch on the fork");
   console.log("Simulated as the Safe on the fork: nothing is left to create.");
 }

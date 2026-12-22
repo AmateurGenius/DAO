@@ -483,7 +483,15 @@ describe("safeBatchFile", () => {
   ];
 
   it("lists the calls in order for the Safe's Transaction Builder, values in wei (ADR 0138)", () => {
-    expect(safeBatchFile(1155, SAFE, calls, 1_766_448_000_000)).toEqual({
+    expect(
+      safeBatchFile(
+        1155,
+        SAFE,
+        calls,
+        1_766_448_000_000,
+        "The enforcer's graph",
+      ),
+    ).toEqual({
       version: "1.0",
       chainId: "1155",
       createdAt: 1_766_448_000_000,
@@ -498,6 +506,13 @@ describe("safeBatchFile", () => {
         { to: MULTIVAULT, value: "5", data: "0x1234" },
       ],
     });
+  });
+
+  it("carries the name its caller gives the batch", () => {
+    expect(
+      safeBatchFile(1155, SAFE, calls, 1_766_448_000_000, "Schedule a quest")
+        .meta.name,
+    ).toBe("Schedule a quest");
   });
 });
 
