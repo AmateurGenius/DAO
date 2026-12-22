@@ -479,12 +479,17 @@ async function runAsTheSafe(safe: Address, batch: EnforcerGraphCall[]) {
   // The fork only: the real Safe receives the costs before the batch runs.
   if ((await client.getBalance({ address: safe })) < total)
     await test.setBalance({ address: safe, value: total });
+  const before = await client.getBalance({ address: safe });
   for (const call of batch) {
+    // On the chain the signer who executes the batch pays its gas and the
+    // Safe only the values: a zero gas price on the fork keeps that split.
+    await test.setNextBlockBaseFeePerGas({ baseFeePerGas: 0n });
     const hash = await wallet.sendTransaction({
       account: safe,
       to: call.to,
       data: call.data,
       value: call.value,
+      gasPrice: 0n,
     });
     const receipt = await client.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success")
@@ -495,6 +500,11 @@ async function runAsTheSafe(safe: Address, batch: EnforcerGraphCall[]) {
     console.log(`  ran as the Safe on the fork: ${call.what}`);
   }
   await test.stopImpersonatingAccount({ address: safe });
+  const paid = before - (await client.getBalance({ address: safe }));
+  if (paid !== total)
+    fail(
+      `as the Safe on the fork, the batch cost ${trust(paid)}, not ${trust(total)}`,
+    );
   await checkDone("After the batch on the fork");
   console.log("Simulated as the Safe on the fork: nothing is left to create.");
 }
