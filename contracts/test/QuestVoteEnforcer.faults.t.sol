@@ -260,7 +260,10 @@ contract QuestVoteEnforcerFaultHandler is Test {
 
     /// @notice A delegate revokes everything, which disables its delegate link for good (spec ADR
     ///         0039), on one call in sixteen. On another one in sixteen, a delegate whose link is
-    ///         disabled signs a new manager link, so its linked delegations vote again through it.
+    ///         disabled signs a new manager link, and the linked delegations' terms name it from
+    ///         then on. The framework would need the owner to sign them again, each with a new
+    ///         hash (spec ADR 0039); the handler keeps their hashes, which its oracle allows, since
+    ///         it reads the use flags per hash and quest.
     function disableLink(uint256 seed) external {
         uint256 roll_ = _roll(seed) % 16;
         uint256 link_ = seed % 2;
@@ -933,8 +936,9 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         assertEq(handler.refusedWhileOpen(), 1);
     }
 
-    /// A delegate whose link is disabled signs a new manager link: its linked delegations vote
-    /// again through the new one, and the old one stays disabled (spec ADR 0039).
+    /// A delegate whose link is disabled signs a new manager link: the handler's linked delegations
+    /// name the new one and vote again, standing for the delegations the owner signs anew, and the
+    /// old link stays disabled (spec ADR 0039).
     function test_HandlerReplacesADisabledLink() public {
         bytes32 old_ = handler.links(0);
         handler.disableLink(_seedWhere(0, 0));
