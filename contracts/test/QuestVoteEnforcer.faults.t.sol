@@ -127,6 +127,8 @@ contract QuestVoteEnforcerFaultHandler is Test {
         uint256 endsAdmin;
         // The witnesses carry the dates of `startsAdmin` and `endsAdmin` but name the other admin.
         bool unheld;
+        // Drawn with no fault: only the state can refuse it.
+        bool clean;
         address delegator;
         address redeemer;
         bytes32 link;
@@ -177,6 +179,11 @@ contract QuestVoteEnforcerFaultHandler is Test {
     uint256 public managerLinkFromAnotherAccount;
     uint256 public redemptions;
     uint256 public offTheDefaultCurve;
+    /// @notice Clean votes the state allowed when they were cast, own and delegated, and those of
+    ///         them the enforcer refused (ghost; the ADRs say none).
+    uint256 public openOwnVotes;
+    uint256 public openDelegatedVotes;
+    uint256 public refusedWhileOpen;
     /// @notice Accepted delegated votes that broke a delegated rule (ghosts; ADR 0005 says none).
     uint256 public delegatedAboveTheCap;
     uint256 public delegatedOnAnotherSchedule;
@@ -252,10 +259,16 @@ contract QuestVoteEnforcerFaultHandler is Test {
     }
 
     /// @notice A delegate revokes everything, which disables its delegate link for good (spec ADR
-    ///         0039), on one call in sixteen, so linked delegations still vote for most of a run.
+    ///         0039), on one call in sixteen. On another one in sixteen, a delegate whose link is
+    ///         disabled signs a new manager link, so its linked delegations vote again through it.
     function disableLink(uint256 seed) external {
-        if (_roll(seed) % 16 != 0) return;
-        delegationManager.disable(links[seed % 2]);
+        uint256 roll_ = _roll(seed) % 16;
+        uint256 link_ = seed % 2;
+        if (roll_ == 0) {
+            delegationManager.disable(links[link_]);
+        } else if (roll_ == 1 && delegationManager.disabledDelegations(links[link_])) {
+            links[link_] = keccak256(abi.encode(links[link_]));
+        }
     }
 
     /// @notice The vault's default curve moves to another one on one call in ten (spec ADR 0128).
@@ -381,6 +394,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
         vote_.delegator = _draw.kind == Kind.ManagerLink ? votingAccount : walletManager;
         vote_.redeemer = _redeemer(_draw.redeemer);
         vote_.link = links[_draw.link];
+        vote_.clean = _draw.fault == Fault.None;
         _inject(vote_, _draw);
         _run(vote_);
     }
@@ -426,9 +440,35 @@ contract QuestVoteEnforcerFaultHandler is Test {
         before_.flag = enforcer.isUsed(address(delegationManager), _vote.hash, quests[_vote.quest]);
         before_.adminListed = enforcer.isAdmin(admins[_named(_vote, _vote.startsAdmin)]);
         (, before_.defaultCurve) = vault.getBondingCurveConfig();
-        if (!_hook(_vote)) return;
+        bool open_ = _vote.clean && _stateAllows(_vote, before_);
+        if (open_ && _isOwn(_vote)) ++openOwnVotes;
+        else if (open_) ++openDelegatedVotes;
+        if (!_hook(_vote)) {
+            if (open_) ++refusedWhileOpen;
+            return;
+        }
         _checkEveryVote(_vote, before_);
         _checkThePath(_vote, before_);
+    }
+
+    /// Whether the state, read before the hook, lets a clean vote through: no pause, and for a
+    /// delegated vote a live delegate link, a delegation not yet used on the quest, a listed admin
+    /// who holds both dates on the default curve, and the clock inside that admin's window (spec
+    /// ADRs 0004, 0005, 0039, 0110, 0121). An own vote needs only the first (spec ADR 0033).
+    function _stateAllows(Vote memory _vote, Before memory _before) internal view returns (bool) {
+        if (_before.paused) return false;
+        if (_isOwn(_vote)) return true;
+        if (_before.linkDisabled || (_vote.kind != Kind.ManagerLink && _before.flag)) return false;
+        if (!_before.adminListed || !_holdsOnTheDefaultCurve(_vote, _before.defaultCurve)) return false;
+        uint256 start_ = _startOf(_vote.startsAdmin, _vote.quest);
+        uint256 end_ = _endOf(_vote.startsAdmin, _vote.quest);
+        // forge-lint: disable-next-line(block-timestamp) - the prediction mirrors the enforcer's window rule
+        return block.timestamp >= start_ + OPENS && block.timestamp + CLOSES <= end_;
+    }
+
+    /// An own vote is the wallet's manager redeeming the manager link (spec ADR 0033).
+    function _isOwn(Vote memory _vote) internal view returns (bool) {
+        return _vote.kind == Kind.ManagerLink && _vote.redeemer == walletManager;
     }
 
     /// Runs the hook as the DelegationManager; true when it accepts.
@@ -472,7 +512,7 @@ contract QuestVoteEnforcerFaultHandler is Test {
     /// 0129). Only a delegated vote through a delegation sets a flag, once per quest (spec ADRs
     /// 0004, 0033).
     function _checkThePath(Vote memory _vote, Before memory _before) internal {
-        bool own_ = _vote.kind == Kind.ManagerLink && _vote.redeemer == walletManager;
+        bool own_ = _isOwn(_vote);
         if (own_) {
             ++ownVotes;
         } else {
@@ -742,9 +782,20 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         assertTrue(handler.appendedMemberKept());
     }
 
+    /// Every clean vote the state allows is accepted, own or delegated: the enforcer refuses no
+    /// vote its rules let through (spec ADRs 0004, 0005, 0033, 0039, 0110, 0121, 0129).
+    function invariant_EveryVoteTheStateAllowsIsAccepted() public view {
+        assertEq(handler.refusedWhileOpen(), 0, "a clean vote the state allows was refused");
+    }
+
+    /// A run reached each path its state opened. The handler can keep every delegated path closed
+    /// for a whole run, by pauses, delistings, the curve on 2, disabled links, used delegations and
+    /// warps, so a run in which the state never allowed a delegated vote asks for none.
     function afterInvariant() public view {
-        assertGt(handler.delegatedVotes() + handler.managerLinkVotes(), 0, "no delegated vote accepted in this run");
-        assertGt(handler.ownVotes(), 0, "no own vote accepted in this run");
+        if (handler.openDelegatedVotes() > 0) {
+            assertGt(handler.delegatedVotes() + handler.managerLinkVotes(), 0, "no delegated vote accepted in this run");
+        }
+        if (handler.openOwnVotes() > 0) assertGt(handler.ownVotes(), 0, "no own vote accepted in this run");
     }
 
     /// The campaign is not vacuous: from setUp, a clean vote is accepted on every path, the
@@ -762,6 +813,10 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         assertEq(handler.managerLinkVotes(), 1);
         assertEq(handler.flagsOffTheDelegatedPath(), 0);
         assertTrue(handler.flagsMatchGhost());
+        // The state allowed each of them, and each was accepted.
+        assertEq(handler.openOwnVotes(), 1);
+        assertEq(handler.openDelegatedVotes(), 4);
+        assertEq(handler.refusedWhileOpen(), 0);
     }
 
     /// Each fault is refused by the check it attacks, an own vote's included, so the campaign
@@ -845,6 +900,53 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
         assertEq(handler.lastRefusal(), PausableUpgradeable.EnforcedPause.selector);
         assertEq(handler.delegatedVotes(), 1);
         assertEq(handler.ownVotes(), 0);
+        // Each refusal came from state the handler reads before the hook: none was allowed.
+        assertEq(handler.openDelegatedVotes(), 1);
+        assertEq(handler.openOwnVotes(), 0);
+        assertEq(handler.refusedWhileOpen(), 0);
+    }
+
+    /// The default curve on 2 and a clock past the window close the delegated path and leave the
+    /// own one open, and the handler reads both before the hook (spec ADRs 0033, 0121).
+    function test_HandlerReadsTheCurveAndTheWindowBeforeTheHook() public {
+        MockMultiVault vault_ = MockMultiVault(address(enforcer.MULTI_VAULT()));
+        vault_.setDefaultCurveId(2);
+        handler.voteWith(_draw(Kind.Delegation, 0, 0, Redeemer.Delegate, Fault.None));
+        assertEq(handler.lastRefusal(), QuestVoteEnforcer.ScheduleNotHeld.selector);
+        vault_.setDefaultCurveId(1);
+        vm.warp(END - CLOSES + 1);
+        handler.voteWith(_draw(Kind.Delegation, 0, 0, Redeemer.Delegate, Fault.None));
+        assertEq(handler.lastRefusal(), QuestVoteEnforcer.OutsideDelegationWindow.selector);
+        handler.voteWith(_draw(Kind.ManagerLink, 0, 0, Redeemer.Manager, Fault.None));
+        assertEq(handler.lastRefusal(), bytes4(0));
+        assertEq(handler.openDelegatedVotes(), 0);
+        assertEq(handler.openOwnVotes(), 1);
+        assertEq(handler.refusedWhileOpen(), 0);
+    }
+
+    /// A clean vote the state allows and the enforcer refuses is counted, so
+    /// `invariant_EveryVoteTheStateAllowsIsAccepted` sees it.
+    function test_HandlerCountsARefusalOfAVoteTheStateAllows() public {
+        vm.mockCallRevert(address(enforcer), abi.encodeWithSelector(QuestVoteEnforcer.beforeHook.selector), "");
+        handler.voteWith(_draw(Kind.Delegation, 0, 0, Redeemer.Delegate, Fault.None));
+        assertEq(handler.openDelegatedVotes(), 1);
+        assertEq(handler.refusedWhileOpen(), 1);
+    }
+
+    /// A delegate whose link is disabled signs a new manager link: its linked delegations vote
+    /// again through the new one, and the old one stays disabled (spec ADR 0039).
+    function test_HandlerReplacesADisabledLink() public {
+        bytes32 old_ = handler.links(0);
+        handler.disableLink(_seedWhere(0, 0));
+        assertTrue(delegationManager.disabledDelegations(old_));
+        handler.voteWith(_draw(Kind.LinkedDelegation, 1, 0, Redeemer.SubDelegate, Fault.None));
+        assertEq(handler.lastRefusal(), QuestVoteEnforcer.DelegateLinkDisabled.selector);
+        handler.disableLink(_seedWhere(1, 0));
+        assertTrue(handler.links(0) != old_, "the disabled link was not replaced");
+        assertTrue(delegationManager.disabledDelegations(old_));
+        handler.voteWith(_draw(Kind.LinkedDelegation, 1, 0, Redeemer.SubDelegate, Fault.None));
+        assertEq(handler.lastRefusal(), bytes4(0));
+        assertEq(handler.refusedWhileOpen(), 0);
     }
 
     /// Both upgrades are reached: the one that extends the layout and the one to the same code
@@ -891,6 +993,13 @@ contract QuestVoteEnforcerFaultsTest is StdInvariant, Test {
             value: 0.5 ether,
             link: 0
         });
+    }
+
+    /// A seed `disableLink` hashes to `_roll` modulo 16 and that names link `_link`.
+    function _seedWhere(uint256 _roll, uint256 _link) internal pure returns (uint256 seed_) {
+        while (uint256(keccak256(abi.encode(seed_))) % 16 != _roll || seed_ % 2 != _link) {
+            ++seed_;
+        }
     }
 
     /// Votes once with the fault, on delegation 3 and quest 0, and checks the error.

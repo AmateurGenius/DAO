@@ -24,8 +24,10 @@ runs = 512
 
 [invariant]
 runs = 128
-# 256 calls per run: in both campaigns every run accepts delegated votes and own votes
-# (afterInvariant) despite pauses, delistings, faults and warps outside the window.
+# 256 calls per run. The invariant campaign asks every run for an accepted delegated vote and an
+# accepted own vote (afterInvariant). The fault campaign's handler can close every delegated path
+# for a whole run, so it checks instead that every clean vote its state allows is accepted, and
+# asks a run for an accepted vote only on a path its state opened.
 depth = 256
 
 # Dependencies come from Soldeer; remappings.txt is written by hand.
