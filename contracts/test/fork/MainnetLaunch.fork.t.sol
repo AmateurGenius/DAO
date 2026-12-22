@@ -19,8 +19,10 @@ import {DelegationFork} from "./DelegationFork.sol";
 interface ISafeSettings {
     /// @notice Replaces `oldOwner`, listed after `prevOwner`, with `newOwner`.
     function swapOwner(address prevOwner, address oldOwner, address newOwner) external;
-    /// @notice Adds a signer and sets the threshold.
+    /// @notice Adds a signer, at the head of the list, and sets the threshold.
     function addOwnerWithThreshold(address owner, uint256 threshold) external;
+    /// @notice Removes `owner`, listed after `prevOwner`, and sets the threshold.
+    function removeOwner(address prevOwner, address owner, uint256 threshold) external;
     /// @notice Sets the number of signatures a transaction needs.
     function changeThreshold(uint256 threshold) external;
     /// @notice Enables a module, which then executes through the Safe with no signature.
@@ -233,6 +235,29 @@ contract MainnetLaunchForkTest is DelegationFork {
         vm.prank(SAFE);
         ISafeSettings(SAFE).changeThreshold(2);
         assertEq(_deploy().enforcer.owner(), SAFE);
+    }
+
+    /// A signer removed and added back moves to the head of the Safe's list: the same three signers
+    /// in another order are still the Safe of spec ADR 0131.
+    function test_Deploy_TakesTheSafesSignersInAnyOrder() public {
+        address[] memory pinned = script.mainnetSafeSigners();
+        vm.startPrank(SAFE);
+        ISafeSettings(SAFE).removeOwner(pinned[1], pinned[2], 1);
+        ISafeSettings(SAFE).addOwnerWithThreshold(pinned[2], 1);
+        vm.stopPrank();
+        address[] memory now_ = ISafe(SAFE).getOwners();
+        assertEq(now_[0], pinned[2], "the signer did not move");
+        assertEq(_deploy().enforcer.owner(), SAFE);
+    }
+
+    /// The three contracts are created by the account the deployment names, at its next three
+    /// nonces, so the browser wallet that signs is the one that deploys (spec ADR 0138).
+    function test_Deploy_TheNamedAccountCreatesTheThreeContracts() public {
+        uint64 nonce = vm.getNonce(deployer);
+        DeployQuestVoteEnforcer.Deployment memory d = _deploy();
+        assertEq(address(d.implementation), vm.computeCreateAddress(deployer, nonce));
+        assertEq(address(d.timelock), vm.computeCreateAddress(deployer, nonce + 1));
+        assertEq(address(d.enforcer), vm.computeCreateAddress(deployer, nonce + 2));
     }
 
     /// A signer swapped for another: not the Safe of spec ADR 0131.
