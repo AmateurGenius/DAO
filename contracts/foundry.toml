@@ -32,3 +32,4 @@ recursive_deps = true
 [dependencies]
 delegation-framework = { version = "1.3.0", git = "https://github.com/MetaMask/delegation-framework.git", tag = "v1.3.0" }
 forge-std = "1.11.0"
+"@openzeppelin-contracts-upgradeable" = "5.0.2"
