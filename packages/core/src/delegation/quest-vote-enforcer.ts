@@ -103,7 +103,7 @@ const termId = z
 const enforcerManifestSchema = z.object({
   chainId: z.number().int().positive(),
   multivault: nonZeroAddress,
-  /** The ERC-1967 proxy's address, the one delegations name (ADR 0110). */
+  /** The ERC-1967 proxy's address, the one delegations name (ADR 0110); an enforcer deployed before the proxy is named directly. */
   questVoteEnforcer: nonZeroAddress,
   /** The enforcer's `DAO_ID()`; a manifest without it has no DAO level (ADR 0111). */
   daoId: termId.optional(),
