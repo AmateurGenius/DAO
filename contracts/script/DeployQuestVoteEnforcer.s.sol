@@ -8,6 +8,17 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 
+/// @notice The two views of a Safe v1.4.1 the script reads on mainnet.
+interface ISafe {
+    /// @notice The number of signatures a Safe transaction needs.
+    /// @return threshold The Safe's threshold.
+    function getThreshold() external view returns (uint256 threshold);
+
+    /// @notice The Safe's signers, which Safe calls its owners.
+    /// @return owners The signers' addresses.
+    function getOwners() external view returns (address[] memory owners);
+}
+
 /// @notice Deploys `QuestVoteEnforcer` behind its proxy and its Timelock (spec ADRs 0005, 0008,
 ///         0110, 0119), in three transactions: the implementation; a `TimelockController` with a
 ///         7-day delay, whose only proposer, canceller and executor is the DAO's Safe and which
@@ -38,6 +49,11 @@ contract DeployQuestVoteEnforcer is Script {
     /// @notice A deployment term id is not a created triple on the vault (an atom, a counter-triple
     ///         or an unknown id).
     error NotATriple(string name, bytes32 termId);
+    /// @notice `SAFE_ADDRESS` on mainnet holds code that does not answer `getThreshold()` as a Safe
+    ///         does: a wallet upgraded with EIP-7702, or another contract.
+    error NotASafe(address account);
+    /// @notice `SAFE_ADDRESS` on mainnet is a Safe that fewer than `MIN_SAFE_THRESHOLD` signers drive.
+    error SafeThresholdTooLow(address safe, uint256 threshold);
 
     /// @notice `DELEGATE_OPENS` on every chain (spec ADR 0008).
     uint64 public constant DELEGATE_OPENS = 3 days;
@@ -45,8 +61,11 @@ contract DeployQuestVoteEnforcer is Script {
     uint64 public constant DELEGATE_CLOSES = 1 days;
     /// @notice The Timelock's delay on every chain (spec ADR 0110).
     uint256 public constant UPGRADE_DELAY = 7 days;
-    /// @notice Intuition mainnet, where the Safe must be a deployed contract (spec ADR 0119).
+    /// @notice Intuition mainnet, where the Safe must be a deployed Safe (spec ADR 0119).
     uint256 public constant MAINNET_CHAIN_ID = 1155;
+    /// @notice The fewest signatures the mainnet Safe may need: no single wallet pauses or upgrades
+    ///         (spec ADRs 0110, 0119).
+    uint256 public constant MIN_SAFE_THRESHOLD = 2;
     /// @dev `getVaultType` of a triple, as opposed to an atom (0) or a counter-triple (2).
     uint8 private constant VAULT_TYPE_TRIPLE = 1;
 
@@ -81,7 +100,8 @@ contract DeployQuestVoteEnforcer is Script {
     /// @param config The enforcer's settings (`run` sets the offsets to the constants).
     /// @param owner The account that keeps the admin list (the co-founder's wallet, spec ADR 0005).
     /// @param safe The DAO's Safe: the Timelock's proposer, canceller and executor, and the pauser.
-    ///        On testnet, which has no Safe, a test wallet (spec ADR 0110).
+    ///        On mainnet a Safe that at least `MIN_SAFE_THRESHOLD` signers drive; on testnet, which
+    ///        has no Safe, a test wallet (spec ADR 0110).
     /// @param admins The quest admin wallets listed from the start.
     /// @return deployment The contracts deployed.
     function deploy(
@@ -104,9 +124,9 @@ contract DeployQuestVoteEnforcer is Script {
         if (!vault.isTermCreated(config.daoId) || vault.getVaultType(config.daoId) != VAULT_TYPE_TRIPLE) {
             revert NotATriple("DAO_TERM_ID", config.daoId);
         }
-        // A typo or a wallet in place of the Safe would hand the upgrades and the pause to whoever
-        // holds that address.
-        if (block.chainid == MAINNET_CHAIN_ID && safe.code.length == 0) revert NoCodeAt(safe);
+        // A typo, a wallet or a Safe one signer drives alone would hand the upgrades and the pause
+        // to one key. Testnet has no Safe contracts (spec ADR 0110).
+        if (block.chainid == MAINNET_CHAIN_ID) _checkSafe(safe);
 
         address[] memory safes = new address[](1);
         safes[0] = safe;
@@ -126,6 +146,13 @@ contract DeployQuestVoteEnforcer is Script {
         console2.log("TimelockController", address(deployment.timelock));
         console2.log("upgrade delay (s)", UPGRADE_DELAY);
         console2.log("Safe (proposer, canceller, executor)", safe);
+        if (block.chainid == MAINNET_CHAIN_ID) {
+            console2.log("Safe threshold", ISafe(safe).getThreshold());
+            address[] memory signers = ISafe(safe).getOwners();
+            for (uint256 i; i < signers.length; ++i) {
+                console2.log("Safe signer", signers[i]);
+            }
+        }
         console2.log("pauser", deployment.enforcer.pauser());
         console2.log("DAO id");
         console2.logBytes32(deployment.enforcer.DAO_ID());
@@ -134,5 +161,16 @@ contract DeployQuestVoteEnforcer is Script {
         for (uint256 i; i < admins.length; ++i) {
             console2.log("admin", admins[i]);
         }
+    }
+
+    /// @dev Code alone does not make a Safe: a wallet upgraded with EIP-7702 has code too. A
+    ///      low-level call, so an account whose code answers nothing, or not one word, is refused
+    ///      with `NotASafe` instead of reverting in the decoder.
+    function _checkSafe(address safe) private view {
+        if (safe.code.length == 0) revert NoCodeAt(safe);
+        (bool answered, bytes memory answer) = safe.staticcall(abi.encodeCall(ISafe.getThreshold, ()));
+        if (!answered || answer.length != 32) revert NotASafe(safe);
+        uint256 threshold = abi.decode(answer, (uint256));
+        if (threshold < MIN_SAFE_THRESHOLD) revert SafeThresholdTooLow(safe, threshold);
     }
 }

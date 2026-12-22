@@ -9,6 +9,7 @@ import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Ini
 import {DeployQuestVoteEnforcer} from "../../script/DeployQuestVoteEnforcer.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
+import {SafeMock} from "../mocks/SafeMock.sol";
 
 /// @notice The deploy script's guards and roles on a fork of 13579 (nothing is broadcast: inside a
 ///         test, `vm.startBroadcast` only records). Runs only when `INTUITION_TESTNET_RPC` is set,
@@ -278,11 +279,54 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         script.deploy(key, 1155, c, coFounder, safe, a);
     }
 
-    function test_Deploy_OnMainnetWithASafeThatHasCode() public {
+    /// Code alone does not make a Safe: a wallet upgraded with EIP-7702 has code too. An account
+    /// whose code answers no `getThreshold()` is refused (spec ADRs 0110, 0119).
+    function test_RevertWhen_TheSafeAnswersNoThresholdOnMainnet() public {
         vm.chainId(1155);
         vm.etch(safe, hex"00");
-        DeployQuestVoteEnforcer.Deployment memory d = script.deploy(key, 1155, _config(), coFounder, safe, _admins());
-        assertEq(d.enforcer.pauser(), safe);
-        assertTrue(d.timelock.hasRole(d.timelock.EXECUTOR_ROLE(), safe));
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotASafe.selector, safe));
+        script.deploy(key, 1155, c, coFounder, safe, a);
+    }
+
+    /// Another contract pasted as the Safe, here the MultiVault, is refused.
+    function test_RevertWhen_TheSafeIsAnotherContractOnMainnet() public {
+        vm.chainId(1155);
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NotASafe.selector, address(VAULT)));
+        script.deploy(key, 1155, c, coFounder, address(VAULT), a);
+    }
+
+    /// A Safe one signer drives alone would let one key pause and upgrade (spec ADR 0110).
+    function test_RevertWhen_TheSafeHasAThresholdOfOneOnMainnet() public {
+        vm.chainId(1155);
+        address[] memory signers = new address[](2);
+        signers[0] = makeAddr("signer1");
+        signers[1] = makeAddr("signer2");
+        address oneOfTwo = address(new SafeMock(1, signers));
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.SafeThresholdTooLow.selector, oneOfTwo, 1));
+        script.deploy(key, 1155, c, coFounder, oneOfTwo, a);
+    }
+
+    function test_Deploy_OnMainnetWithATwoOfThreeSafe() public {
+        vm.chainId(1155);
+        address[] memory signers = new address[](3);
+        signers[0] = makeAddr("signer1");
+        signers[1] = makeAddr("signer2");
+        signers[2] = makeAddr("signer3");
+        address twoOfThree = address(new SafeMock(2, signers));
+        DeployQuestVoteEnforcer.Deployment memory d =
+            script.deploy(key, 1155, _config(), coFounder, twoOfThree, _admins());
+        assertEq(d.enforcer.pauser(), twoOfThree);
+        assertTrue(d.timelock.hasRole(d.timelock.PROPOSER_ROLE(), twoOfThree));
+        assertTrue(d.timelock.hasRole(d.timelock.EXECUTOR_ROLE(), twoOfThree));
+    }
+
+    function test_Script_MinimumSafeThresholdIsTwo() public view {
+        assertEq(script.MIN_SAFE_THRESHOLD(), 2);
     }
 }

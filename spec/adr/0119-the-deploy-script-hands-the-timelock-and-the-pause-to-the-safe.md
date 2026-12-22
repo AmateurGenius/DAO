@@ -25,10 +25,12 @@ from the environment and checks what it can on chain before anything is sent.
 - **The delay is a constant**, `UPGRADE_DELAY = 7 days` on every chain, like the window offsets.
 - **The owner is unchanged**: `ENFORCER_OWNER_ADDRESS` keeps the admin list (ADR 0005).
 - **New guards**: `DAO_TERM_ID` must be a created triple (vault type 1, not an atom or a
-  counter-triple), and on mainnet 1155 the Safe must hold code. The guards of ADR 0008 stay: the
-  chain id, code at the MultiVault, and four created atoms.
-- **The log** prints the proxy, the implementation, the Timelock, the delay, the Safe, the
-  pauser, the DAO id, the MultiVault, the owner and the admins.
+  counter-triple). On mainnet 1155 the Safe must hold code and answer `getThreshold()` with at
+  least `MIN_SAFE_THRESHOLD = 2`, so that no single wallet pauses or upgrades (ADR 0110). The
+  guards of ADR 0008 stay: the chain id, code at the MultiVault, and four created atoms.
+- **The log** prints the proxy, the implementation, the Timelock, the delay, the Safe, on
+  mainnet its threshold and signers, the pauser, the DAO id, the MultiVault, the owner and the
+  admins.
 
 ## Alternatives considered
 
@@ -40,6 +42,10 @@ from the environment and checks what it can on chain before anything is sent.
 - **Anyone may execute a ready operation** (an open executor role): the Safe would no longer
   choose when a ready upgrade lands; the Safe can still cancel before that either way.
 - **Require code at the Safe on every chain**: testnet has no Safe contracts (ADR 0110).
+- **Code at the Safe as the only mainnet check**: a wallet upgraded with EIP-7702 has code
+  (ADR 0106), so one key pasted as `SAFE_ADDRESS` would pass.
+- **Check the Safe's singleton or its version**: it ties the script to one Safe release, and the
+  threshold is what ADR 0110's "no single wallet" needs.
 
 ## Consequences
 
