@@ -16,22 +16,52 @@ export type DomainLevels = Pick<
   "daoId" | "collectionId"
 >;
 
+/** A domain's depth (ADR 0112): the DAO, the collection, one quest. */
+const DAO_DEPTH = 0;
+const COLLECTION_DEPTH = 1;
+const QUEST_DEPTH = 2;
+
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The depth of `domainId`. Any term but the DAO and the collection is one
+ * quest: the app cannot tell a quest from another atom without a read, and a
+ * link on a term that is no quest covers nothing. Without a DAO level, the
+ * DAO's id is such a term.
+ */
+function depthOf({ daoId, collectionId }: DomainLevels, domainId: Hex): number {
+  if (daoId !== null && same(domainId, daoId)) return DAO_DEPTH;
+  if (same(domainId, collectionId)) return COLLECTION_DEPTH;
+  return QUEST_DEPTH;
+}
 
 /**
  * Whether a link on `domainId` covers `questId`: the domain is the DAO, the
  * collection or the quest itself, as the enforcer's `_validateDomain` decides
- * once the quest is in the collection. Without a DAO level, the DAO's id is
- * any other term and covers nothing.
+ * once the quest is in the collection.
  */
 export function coversQuest(
-  { daoId, collectionId }: DomainLevels,
+  levels: DomainLevels,
   domainId: Hex,
   questId: Hex,
 ): boolean {
+  return depthOf(levels, domainId) < QUEST_DEPTH || same(domainId, questId);
+}
+
+/**
+ * Whether a relay on `domainId` keeps or narrows its parent's `parentId`: the
+ * same domain, or a deeper one (the DAO to the collection or one quest, the
+ * collection to one quest). One quest never becomes another. Each link checks
+ * its own domain, so the enforcer refuses a wider relay wherever its parent
+ * is refused; the app never signs one.
+ */
+export function keepsOrNarrows(
+  levels: DomainLevels,
+  parentId: Hex,
+  domainId: Hex,
+): boolean {
   return (
-    same(domainId, questId) ||
-    same(domainId, collectionId) ||
-    (daoId !== null && same(domainId, daoId))
+    same(parentId, domainId) ||
+    depthOf(levels, domainId) > depthOf(levels, parentId)
   );
 }
