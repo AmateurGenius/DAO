@@ -12,13 +12,16 @@ import {MockMultiVault} from "./mocks/MockMultiVault.sol";
 import {QuestVoteEnforcerV2Mock} from "./mocks/QuestVoteEnforcerV2Mock.sol";
 import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 
-/// @notice Drives random owner and delegated executions through three delegations of one wallet
-///         on two quests, random clock moves, admin listing changes, cap choices, pauses and
-///         upgrades, each hook run as the DelegationManager runs it, and records ghosts for the
-///         properties of spec ADRs 0004, 0005 and 0110.
+/// @notice Drives random delegated executions through three delegations of one wallet, redeemed
+///         by two delegates, a sub-delegate or the wallet itself, and random own votes through the
+///         wallet's manager link, on two quests, with random clock moves, admin listing changes,
+///         cap choices, pauses and upgrades, each hook run as the DelegationManager runs it, and
+///         records ghosts for the properties of spec ADRs 0004, 0005, 0033, 0110 and 0129.
 contract QuestVoteEnforcerHandler is Test {
     uint256 internal constant CURVE_ID = 1;
     uint256 internal constant CAP = 1 ether;
+    /// The hash of the wallet's manager link (spec ADR 0033).
+    bytes32 internal constant MANAGER_LINK = keccak256("manager link");
 
     MockMultiVault internal vault;
     QuestVoteEnforcer internal enforcer;
@@ -32,23 +35,33 @@ contract QuestVoteEnforcerHandler is Test {
     uint256 internal start;
     uint256 internal end;
     bytes32[3] internal hashes;
-    address[3] internal delegates;
+    /// Who redeems a delegated execution: two delegates, a sub-delegate and the wallet, whose
+    /// redemption is delegated like theirs (ADR 0129).
+    address[4] internal redeemers;
+    /// The manager link's delegator, the wallet's voting account, and the delegation manager its
+    /// terms name, whose redemption alone is the own vote (spec ADR 0033).
+    address internal votingAccount;
+    address internal walletManager;
     /// The two implementations the Timelock switches between: the same storage and rules.
     address[2] internal implementations;
 
     /// @notice Accepted delegated executions per (delegation, quest) (ghost; ADR 0004 says at most one).
     mapping(bytes32 => mapping(bytes32 => uint256)) public delegatedUses;
+    /// @notice Accepted redemptions, whoever redeemed (ghost; ADRs 0004, 0033 and 0129 say none).
+    uint256 public redemptionsAccepted;
     /// @notice Accepted delegated executions that broke a rule (ghosts; ADR 0005 says none).
-    uint256 public delegatedRedemptionsAccepted;
     uint256 public delegatedOutsideWindow;
     uint256 public delegatedAboveCap;
     uint256 public delegatedWithUnlistedAdmin;
-    uint256 public flagsSetByOwner;
+    /// @notice Own votes whose outcome is not the one their rules give, and flags they set
+    ///         (ghosts; spec ADR 0033 says none).
+    uint256 public ownVoteMismatches;
+    uint256 public flagsSetByOwnVotes;
     /// @notice Executions accepted while paused (ghost; ADR 0110 says none) and refused while paused.
     uint256 public acceptedWhilePaused;
     uint256 public refusedWhilePaused;
     /// @notice Accepted executions (ghosts): the campaign is not vacuous.
-    uint256 public ownerExecutions;
+    uint256 public ownVotes;
     uint256 public delegatedVotes;
     uint256 public upgrades;
 
@@ -78,7 +91,9 @@ contract QuestVoteEnforcerHandler is Test {
             entryTriples[i] = _vault.calculateTripleId(_entry, _enforcer.BEST_OF_ID(), _quests[i]);
         }
         hashes = [keccak256("delegation 1"), keccak256("delegation 2"), keccak256("delegation 3")];
-        delegates = [makeAddr("delegate1"), makeAddr("delegate2"), makeAddr("subDelegate")];
+        redeemers = [makeAddr("delegate1"), makeAddr("delegate2"), makeAddr("subDelegate"), _wallet];
+        votingAccount = _enforcer.votingAccountOf(_wallet);
+        walletManager = makeAddr("ownerDelegationManager");
         implementations = [address(new QuestVoteEnforcer()), address(new QuestVoteEnforcerV2Mock())];
     }
 
@@ -120,7 +135,8 @@ contract QuestVoteEnforcerHandler is Test {
         }
     }
 
-    /// @notice A delegated execution: any delegation, quest, redeemer, value, deposit or redemption.
+    /// @notice A delegated execution: any delegation, quest, redeemer (the wallet included), value,
+    ///         deposit or redemption.
     function delegated(uint256 hashSeed, uint256 questSeed, uint256 redeemerSeed, uint256 value, uint256 kindSeed)
         external
     {
@@ -130,10 +146,12 @@ contract QuestVoteEnforcerHandler is Test {
         bool redeem = _roll(kindSeed) % 8 == 0;
         value = bound(value, 0, CAP + CAP / 2);
         bool listed = enforcer.isAdmin(admin);
-        if (!_hook(hash, q, _exec(q, value, redeem), delegates[redeemerSeed % 3])) return;
+        if (!_hook(_delegationTerms(hash), q, _exec(q, value, redeem), hash, address(0), redeemers[redeemerSeed % 4])) {
+            return;
+        }
         ++delegatedVotes;
         ++delegatedUses[hash][quests[q]];
-        if (redeem) ++delegatedRedemptionsAccepted;
+        if (redeem) ++redemptionsAccepted;
         // forge-lint: disable-next-line(block-timestamp) - ghost mirrors the contract's rule
         if (block.timestamp < start + enforcer.DELEGATE_OPENS() || block.timestamp + enforcer.DELEGATE_CLOSES() > end) {
             ++delegatedOutsideWindow;
@@ -142,17 +160,23 @@ contract QuestVoteEnforcerHandler is Test {
         if (!listed) ++delegatedWithUnlistedAdmin;
     }
 
-    /// @notice An owner execution through any delegation: always accepted, never sets a flag.
-    function owner(uint256 hashSeed, uint256 questSeed, uint256 value, bool redeem) external {
-        bytes32 hash = hashes[hashSeed % 3];
+    /// @notice An own vote: the wallet's delegation manager redeems the manager link alone, on any
+    ///         quest, for any value up to ten caps, a deposit or a redemption, at any time. Its
+    ///         rules (spec ADR 0033) accept it exactly when the enforcer is unpaused and it
+    ///         deposits; it never sets a flag.
+    function ownVote(uint256 questSeed, uint256 value, bool redeem) external {
         uint256 q = questSeed % 2;
-        bool before = enforcer.isUsed(manager, hash, quests[q]);
-        bool accepted = _hook(hash, q, _exec(q, bound(value, 0, 10 * CAP), redeem), wallet);
-        // While paused the owner's path is refused too, which `_hook` records.
-        if (enforcer.paused()) return;
-        assertTrue(accepted, "owner refused");
-        ++ownerExecutions;
-        if (!before && enforcer.isUsed(manager, hash, quests[q])) ++flagsSetByOwner;
+        bool expected = !enforcer.paused() && !redeem;
+        bytes memory terms = abi.encode(wallet, enforcer.COLLECTION_ID(), CAP, walletManager);
+        bool accepted =
+            _hook(terms, q, _exec(q, bound(value, 0, 10 * CAP), redeem), MANAGER_LINK, votingAccount, walletManager);
+        // Counted rather than asserted: a failed assertion in a handler is one more revert to the
+        // fuzzer (`fail_on_revert` is off), and the invariant below reads the count.
+        if (accepted != expected) ++ownVoteMismatches;
+        if (!accepted) return;
+        ++ownVotes;
+        if (redeem) ++redemptionsAccepted;
+        if (enforcer.isUsed(manager, MANAGER_LINK, quests[q])) ++flagsSetByOwnVotes;
     }
 
     /// @notice Total accepted delegated executions on one (delegation, quest) pair.
@@ -192,15 +216,22 @@ contract QuestVoteEnforcerHandler is Test {
             );
     }
 
-    /// Runs the hook as the DelegationManager; true when it accepts. Delegation 2 names the DAO
-    /// level, the others the collection (spec ADR 0112): both cover the two quests.
-    function _hook(bytes32 hash, uint256 q, bytes memory exec, address redeemer) internal returns (bool) {
+    /// A delegation's terms. Delegation 2 names the DAO level, the others the collection (spec ADR
+    /// 0112): both cover the two quests.
+    function _delegationTerms(bytes32 hash) internal view returns (bytes memory) {
         bytes32 domain = hash == hashes[1] ? enforcer.DAO_ID() : enforcer.COLLECTION_ID();
-        bytes memory terms = abi.encode(wallet, domain, CAP);
+        return abi.encode(wallet, domain, CAP);
+    }
+
+    /// Runs the hook as the DelegationManager; true when it accepts.
+    function _hook(bytes memory terms, uint256 q, bytes memory exec, bytes32 hash, address delegator, address redeemer)
+        internal
+        returns (bool)
+    {
         bytes memory args = _args(quests[q]);
         bool paused = enforcer.paused();
         vm.prank(manager);
-        try enforcer.beforeHook(terms, args, ModeLib.encodeSimpleSingle(), exec, hash, address(0), redeemer) {
+        try enforcer.beforeHook(terms, args, ModeLib.encodeSimpleSingle(), exec, hash, delegator, redeemer) {
             if (paused) ++acceptedWhilePaused;
             return true;
         } catch {
@@ -223,8 +254,8 @@ contract QuestVoteEnforcerHandler is Test {
     }
 }
 
-/// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005), on
-///         the proxy as deployed, across pauses and upgrades (spec ADR 0110).
+/// @notice Invariants of `QuestVoteEnforcer` over random call sequences (spec ADRs 0004, 0005,
+///         0033, 0129), on the proxy as deployed, across pauses and upgrades (spec ADR 0110).
 contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -274,7 +305,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
             _date(vault, quests[i], startsOn, START, admin);
             _date(vault, quests[i], endsOn, END, admin);
         }
-        // Inside the delegation window, so short sequences already reach the delegated path.
+        // Inside the delegation window, so short sequences already reach accepted delegated votes.
         vm.warp(START + OPENS);
 
         handler = new QuestVoteEnforcerHandler(
@@ -303,7 +334,8 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         vault.setShares(holder, triple, 1, 1);
     }
 
-    /// A delegation is used at most once per quest, whoever redeems it (ADR 0004).
+    /// A delegation is used at most once per quest, whoever redeems it, the wallet included (ADRs
+    /// 0004, 0129).
     function invariant_OneUsePerDelegationAndQuest() public view {
         for (uint256 h; h < 3; ++h) {
             for (uint256 q; q < 2; ++q) {
@@ -312,17 +344,19 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         }
     }
 
-    /// A delegate never redeems (ADR 0004).
-    function invariant_NoDelegatedRedemption() public view {
-        assertEq(handler.delegatedRedemptionsAccepted(), 0);
+    /// No vote redeems, whoever redeems the chain: a delegate (ADR 0004), the wallet (ADR 0129)
+    /// or the owner's delegation manager in an own vote (spec ADR 0033).
+    function invariant_NoRedemption() public view {
+        assertEq(handler.redemptionsAccepted(), 0);
     }
 
-    /// A delegate votes only inside `[start + DELEGATE_OPENS, end - DELEGATE_CLOSES]` (ADR 0005).
+    /// A delegated vote, the wallet's included, passes only inside
+    /// `[start + DELEGATE_OPENS, end - DELEGATE_CLOSES]` (ADRs 0005, 0129).
     function invariant_NoDelegatedVoteOutsideTheWindow() public view {
         assertEq(handler.delegatedOutsideWindow(), 0);
     }
 
-    /// A delegate never sends more than the cap (ADR 0005).
+    /// A delegated vote, the wallet's included, never sends more than the cap (ADRs 0005, 0129).
     function invariant_NoDelegatedVoteAboveTheCap() public view {
         assertEq(handler.delegatedAboveCap(), 0);
     }
@@ -332,12 +366,18 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertEq(handler.delegatedWithUnlistedAdmin(), 0);
     }
 
-    /// The owner's path never writes a use flag (ADR 0005 check 4).
-    function invariant_OwnerNeverSetsAFlag() public view {
-        assertEq(handler.flagsSetByOwner(), 0);
+    /// An own vote passes at any time, above the cap and with any admin listed, unless the
+    /// enforcer is paused or it redeems (spec ADR 0033).
+    function invariant_AnOwnVoteFollowsItsRules() public view {
+        assertEq(handler.ownVoteMismatches(), 0);
     }
 
-    /// While paused, no vote passes, the owner's or a delegate's (ADR 0110).
+    /// An own vote never writes a use flag (spec ADR 0033).
+    function invariant_AnOwnVoteNeverSetsAFlag() public view {
+        assertEq(handler.flagsSetByOwnVotes(), 0);
+    }
+
+    /// While paused, no vote passes, an own vote or a delegated one (ADR 0110).
     function invariant_NoVoteWhilePaused() public view {
         assertEq(handler.acceptedWhilePaused(), 0);
     }
@@ -353,24 +393,31 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         }
     }
 
-    /// Every run of the campaign reaches both paths: the invariants above are not vacuous.
+    /// Every run of the campaign accepts own votes and delegated votes: the invariants above are
+    /// not vacuous.
     function afterInvariant() public view {
         assertGt(handler.delegatedVotes(), 0, "no delegated vote accepted in this run");
-        assertGt(handler.ownerExecutions(), 0, "no owner execution in this run");
+        assertGt(handler.ownVotes(), 0, "no own vote accepted in this run");
     }
 
-    /// The handler is not vacuous: from setUp, each path accepts an execution.
-    function test_HandlerReachesBothPaths() public {
-        handler.owner(0, 0, 1 ether, false);
+    /// The handler is not vacuous: from setUp, an own vote, a delegate's vote and the wallet's
+    /// delegated vote are accepted, and an own vote that redeems is refused as its rules say.
+    function test_HandlerReachesEveryPath() public {
+        handler.ownVote(0, 1 ether, false);
+        handler.ownVote(1, 1 ether, true);
         handler.delegated(0, 0, 0, 0.5 ether, 1);
-        assertEq(handler.ownerExecutions(), 1);
-        assertEq(handler.delegatedVotes(), 1);
+        // Redeemer 3 is the wallet, on delegation 2.
+        handler.delegated(1, 0, 3, 0.5 ether, 1);
+        assertEq(handler.ownVotes(), 1);
+        assertEq(handler.ownVoteMismatches(), 0);
+        assertEq(handler.delegatedVotes(), 2);
         assertEq(handler.usesOf(0, 0), 1);
+        assertEq(handler.usesOf(1, 0), 1);
     }
 
-    /// The pause and upgrade actions are not vacuous: while paused both paths are refused, the
-    /// pause survives the upgrade, and after an unpause both accept again and the flag set before
-    /// is still read.
+    /// The pause and upgrade actions are not vacuous: while paused an own vote and a delegated
+    /// vote are refused, the pause survives the upgrade, and after an unpause both are accepted
+    /// again and the flag set before is still read.
     function test_HandlerPausesAndUpgrades() public {
         handler.delegated(0, 0, 0, 0.5 ether, 1);
         // `govern`'s hashed seeds: 5 pauses and upgrades to the V2 mock, 2 unpauses only.
@@ -378,15 +425,16 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         assertTrue(handler.isPaused());
         assertEq(handler.upgrades(), 1);
         assertEq(QuestVoteEnforcerV2Mock(address(handler.enforcerProxy())).version(), 2);
-        handler.owner(0, 0, 1 ether, false);
+        handler.ownVote(0, 1 ether, false);
         handler.delegated(0, 1, 0, 0.5 ether, 1);
         assertEq(handler.refusedWhilePaused(), 2);
         handler.govern(2);
         assertFalse(handler.isPaused());
         assertEq(handler.upgrades(), 1);
-        handler.owner(0, 0, 1 ether, false);
+        handler.ownVote(0, 1 ether, false);
         handler.delegated(0, 1, 0, 0.5 ether, 1);
-        assertEq(handler.ownerExecutions(), 1);
+        assertEq(handler.ownVotes(), 1);
+        assertEq(handler.ownVoteMismatches(), 0);
         assertEq(handler.delegatedVotes(), 2);
         assertTrue(handler.flagKept(0, 0) && handler.flagKept(0, 1));
         assertEq(handler.acceptedWhilePaused(), 0);

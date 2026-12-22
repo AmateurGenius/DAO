@@ -66,7 +66,8 @@ contract QuestVoteEnforcerForkTest is Test {
     uint256 internal constant CAP = 1 ether;
     uint256 internal constant VOTE = 0.1 ether;
     uint256 internal constant NO_CAP = type(uint256).max;
-    /// A non-default curve registered on 13579 (registry `count() == 2`).
+    /// A non-default curve registered on 13579: the registry's `curveAddresses(2)` has code (read
+    /// 2026-12-22, `count() == 3`).
     uint256 internal constant OTHER_CURVE = 2;
 
     QuestVoteEnforcer internal enforcer;
@@ -285,7 +286,9 @@ contract QuestVoteEnforcerForkTest is Test {
         });
     }
 
-    /// Self-delegation: voting account to its own wallet, no cap (spec ADR 0003).
+    /// A delegation from the voting account to its own wallet, no cap: once the owner's path (spec
+    /// ADR 0003, retired by ADR 0012), now delegated like any other when the wallet redeems it
+    /// (ADR 0129).
     function _self(address va, address wallet, uint256 pk) internal view returns (Delegation memory) {
         return _sign(pk, _delegation(va, wallet, ROOT_AUTHORITY, _only(_qve(wallet, COLLECTION, NO_CAP)), 1));
     }
@@ -442,40 +445,75 @@ contract QuestVoteEnforcerForkTest is Test {
         assertGt(VAULT.getShares(admin, startTriple, curveId), 0);
     }
 
-    ////////////////////////////// Self-delegation: the owner //////////////////////////////
+    ////////////////////////////// The wallet as redeemer: delegated (ADR 0129) //////////////////////////////
 
-    /// The owner votes through its self-delegation in the last 24 h, when delegates may not, above
-    /// any cap; the shares land on the wallet, the voting account pays, no use is recorded.
-    function test_Fork_Owner_VotesThroughSelfDelegation() public {
-        vm.warp(end - CLOSES + 1);
+    /// Inside the window the wallet votes through a delegation from its voting account as a
+    /// delegate would: the shares land on the wallet, the voting account pays, the use is recorded
+    /// with the wallet as redeemer, and a second vote on the quest is refused.
+    function test_Fork_Wallet_VotesInTheWindowAndUsesTheDelegation() public {
+        _toWindow();
         uint256 accountBefore = vaA.balance;
         Delegation memory self = _self(vaA, walletA, pkA);
-        _redeem(walletA, _chain1(self), quest, entry1, _depositExec(walletA, triple1, 2 ether));
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(address(MANAGER), _hash(self), quest, walletA, walletA);
+        _redeem(walletA, _chain1(self), quest, entry1, _depositExec(walletA, triple1, VOTE));
         assertGt(VAULT.getShares(walletA, triple1, curveId), 0, "shares not on the wallet");
         assertEq(VAULT.getShares(vaA, triple1, curveId), 0, "shares on the voting account");
-        assertEq(accountBefore - vaA.balance, 2 ether, "TRUST not paid by the voting account");
-        assertFalse(enforcer.isUsed(address(MANAGER), _hash(self), quest));
+        assertEq(accountBefore - vaA.balance, VOTE, "TRUST not paid by the voting account");
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(self), quest), "use not recorded");
+
+        Delegation[] memory chain = _chain1(self);
+        bytes memory again = _depositExec(walletA, triple2, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, _hash(self), quest));
+        _redeem(walletA, chain, quest, entry2, again);
     }
 
-    /// The owner redeems at any time; the TRUST returns to the wallet.
-    function test_Fork_Owner_Redeems() public {
-        Delegation memory self = _self(vaA, walletA, pkA);
-        _redeem(walletA, _chain1(self), quest, entry1, _depositExec(walletA, triple1, VOTE));
-        uint256 shares = VAULT.getShares(walletA, triple1, curveId);
-        uint256 walletBefore = walletA.balance;
+    /// In the last 24 h, when delegates may not vote, the wallet may not through the enforcer
+    /// either; it votes from the wallet directly (ADR 0012), which the enforcer never sees.
+    function test_Fork_RevertWhen_TheWalletRedeemsAfterTheClosing() public {
+        vm.warp(end - CLOSES + 1);
         uint256 accountBefore = vaA.balance;
-        _redeem(walletA, _chain1(self), quest, entry1, _redeemExec(walletA, triple1, shares));
+        Delegation[] memory chain = _chain1(_self(vaA, walletA, pkA));
+        bytes memory exec = _depositExec(walletA, triple1, VOTE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, start, end, end - CLOSES + 1)
+        );
+        _redeem(walletA, chain, quest, entry1, exec);
+        assertEq(vaA.balance, accountBefore, "the voting account paid");
+
+        vm.prank(walletA);
+        VAULT.deposit{value: VOTE}(walletA, triple1, curveId, 0);
+        assertGt(VAULT.getShares(walletA, triple1, curveId), 0, "the direct vote did not land");
+    }
+
+    /// The wallet cannot redeem through the enforcer, even with a voting account approved for
+    /// both deposits and redemptions; it withdraws from the vault directly.
+    function test_Fork_RevertWhen_TheWalletRedeemsThroughTheEnforcer() public {
+        vm.prank(walletA);
+        VAULT.deposit{value: VOTE}(walletA, triple1, curveId, 0);
+        uint256 shares = VAULT.getShares(walletA, triple1, curveId);
+        Delegation[] memory chain = _chain1(_self(vaA, walletA, pkA));
+        bytes memory exec = _redeemExec(walletA, triple1, shares);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegateCannotRedeem.selector, walletA, walletA));
+        _redeem(walletA, chain, quest, entry1, exec);
+        assertEq(VAULT.getShares(walletA, triple1, curveId), shares, "shares moved");
+
+        uint256 walletBefore = walletA.balance;
+        vm.prank(walletA);
+        VAULT.redeem(walletA, triple1, curveId, shares, 0);
         assertEq(VAULT.getShares(walletA, triple1, curveId), 0);
         assertGt(walletA.balance, walletBefore, "TRUST not back on the wallet");
-        assertEq(vaA.balance, accountBefore, "voting account paid");
     }
 
-    /// The owner withdraws what a delegate placed (ADR 0004: the owner keeps the last word).
-    function test_Fork_Owner_RedeemsWhatADelegatePlaced() public {
+    /// The owner withdraws what a delegate placed, from the wallet directly (ADR 0004: the owner
+    /// keeps the last word).
+    function test_Fork_Wallet_WithdrawsWhatADelegatePlaced() public {
         _toWindow();
         _redeem(walletB, _chain1(_aToB()), quest, entry1, _depositExec(walletA, triple1, VOTE));
         uint256 shares = VAULT.getShares(walletA, triple1, curveId);
-        _redeem(walletA, _chain1(_self(vaA, walletA, pkA)), quest, entry1, _redeemExec(walletA, triple1, shares));
+        assertGt(shares, 0, "the delegate's vote did not land");
+        vm.prank(walletA);
+        VAULT.redeem(walletA, triple1, curveId, shares, 0);
         assertEq(VAULT.getShares(walletA, triple1, curveId), 0);
     }
 
@@ -698,8 +736,9 @@ contract QuestVoteEnforcerForkTest is Test {
         _redeemMany(redeemer, _asList(_context(chain, args)), _asList(exec));
     }
 
-    /// The Safe's pause stops delegated votes and the owner's self-delegation at once; a deposit
-    /// from the wallet directly never meets the enforcer and goes on; unpausing lets votes through.
+    /// The Safe's pause stops every vote through the enforcer at once, a delegate's and the
+    /// wallet's own redemption alike; a deposit from the wallet directly never meets the enforcer
+    /// and goes on; unpausing lets votes through.
     function test_Fork_Pause_StopsVotesThroughTheEnforcerOnly() public {
         _toWindow();
         vm.prank(safe);
@@ -805,7 +844,9 @@ contract QuestVoteEnforcerForkTest is Test {
         _redeemMany(walletB, contexts, execs);
     }
 
-    /// A delegate votes their own voice and two carried voices in one transaction (ADR 0006).
+    /// A delegate votes their own voice and two carried voices in one transaction (ADR 0006). C's
+    /// own voice goes through a delegation from C's voting account, delegated like the two others
+    /// (ADR 0129).
     function test_Fork_DelegateVotesThreeVoicesInOneTransaction() public {
         _toWindow();
         bytes[] memory contexts = new bytes[](3);
@@ -825,7 +866,8 @@ contract QuestVoteEnforcerForkTest is Test {
     ////////////////////////////// Delegated limits //////////////////////////////
 
     function test_Fork_RevertWhen_DelegateRedeems() public {
-        _redeem(walletA, _chain1(_self(vaA, walletA, pkA)), quest, entry1, _depositExec(walletA, triple1, VOTE));
+        vm.prank(walletA);
+        VAULT.deposit{value: VOTE}(walletA, triple1, curveId, 0);
         _toWindow();
         uint256 shares = VAULT.getShares(walletA, triple1, curveId);
         Delegation[] memory chain = _chain1(_aToB());
