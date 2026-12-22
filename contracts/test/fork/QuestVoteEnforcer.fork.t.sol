@@ -951,6 +951,7 @@ contract QuestVoteEnforcerForkTest is Test {
 
     function _expiring(uint256 expiry) internal view returns (Delegation memory) {
         Caveat[] memory c = new Caveat[](2);
+        // forge-lint: disable-next-line(unsafe-typecast) - the expiries here are unix times, far below 2^128
         c[0] = Caveat({enforcer: TIMESTAMP_ENFORCER, terms: abi.encodePacked(uint128(0), uint128(expiry)), args: ""});
         c[1] = _qve(walletA, COLLECTION, CAP);
         return _sign(pkA, _delegation(vaA, walletB, ROOT_AUTHORITY, c, 6));

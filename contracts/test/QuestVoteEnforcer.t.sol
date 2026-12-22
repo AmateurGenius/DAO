@@ -925,8 +925,10 @@ contract QuestVoteEnforcerTest is Test {
         uint256 rejected;
         for (uint256 b; b < 256; ++b) {
             if (b >= 0x30 && b <= 0x39) continue;
-            bytes memory alone = abi.encodePacked(bytes1(uint8(b)));
-            bytes memory trailing = abi.encodePacked("1", bytes1(uint8(b)));
+            // forge-lint: disable-next-line(unsafe-typecast) - the loop keeps b below 256
+            bytes1 nonDigit = bytes1(uint8(b));
+            bytes memory alone = abi.encodePacked(nonDigit);
+            bytes memory trailing = abi.encodePacked("1", nonDigit);
             vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, alone));
             enforcer.parseTimestamp(alone);
             vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTimestamp.selector, trailing));
