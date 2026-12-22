@@ -39,10 +39,15 @@ COPY apps/web apps/web
 # Client-side values, baked into the browser bundle at build time.
 # In Coolify, set them as environment variables with "Build Variable" on.
 # Anything here is public: never pass a secret as a VITE_ variable.
+# WALLETCONNECT_PROJECT_ID is public too, and the build needs it because the
+# docs pages are pre-rendered with the root loader's data. It stays a run-time
+# variable for the server-rendered pages; pass it at build with --build-arg.
 ARG VITE_IPFS_GATEWAY
 ARG VITE_QUEST_ADMINS
+ARG WALLETCONNECT_PROJECT_ID
 ENV VITE_IPFS_GATEWAY=${VITE_IPFS_GATEWAY} \
     VITE_QUEST_ADMINS=${VITE_QUEST_ADMINS} \
+    WALLETCONNECT_PROJECT_ID=${WALLETCONNECT_PROJECT_ID} \
     NODE_ENV=production
 
 WORKDIR /app/apps/web
