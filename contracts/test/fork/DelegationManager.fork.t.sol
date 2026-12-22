@@ -4,6 +4,7 @@ pragma solidity >=0.8.23 <0.9.0;
 import {Test, Vm} from "forge-std/Test.sol";
 import {ModeLib, ModeCode} from "@erc7579/lib/ModeLib.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import {IEntryPoint} from "@account-abstraction/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/interfaces/PackedUserOperation.sol";
 
@@ -319,6 +320,41 @@ contract DelegationManagerForkTest is Test {
         _redeemAs(z.dm, viaZ, _asList(exec));
 
         _redeemAs(z.dm, _asList(_context(relayChain, _args(quest2))), _asList(_depositExec(max.wallet, quest2Triple, VOTE)));
+    }
+
+    /// A DAO delegation (ADR 0112) between delegation managers votes once on each quest.
+    function test_Fork_DaoDelegation_VotesOnEachQuestThroughTheManagers() public {
+        Delegation memory toSaulo = _delegate(max, saulo.dm, dao, CAP, 3);
+        bytes[] memory onQuest = _asList(_context(_chain2(toSaulo, _link(max)), _args(quest)));
+        bytes[] memory onQuest2 = _asList(_context(_chain2(toSaulo, _link(max)), _args(quest2)));
+        assertTrue(_redeemOp(saulo, onQuest, _asList(_depositExec(max.wallet, triple1, VOTE))));
+        assertTrue(_redeemOp(saulo, onQuest2, _asList(_depositExec(max.wallet, quest2Triple, VOTE))));
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(toSaulo), quest));
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(toSaulo), quest2));
+        assertGt(VAULT.getShares(max.wallet, quest2Triple, curveId), 0, "shares not on the wallet");
+    }
+
+    /// The Safe's pause (ADR 0110) stops the owner's own vote through the manager link and every
+    /// delegated vote; unpausing lets both through again.
+    function test_Fork_RevertWhen_PausedOwnAndDelegatedVotes() public {
+        vm.prank(makeAddr("safe"));
+        enforcer.pause();
+        bytes[] memory own = _asList(_context(_chain1(_link(max)), _args(quest)));
+        Delegation memory toSaulo = _delegate(max, saulo.dm, COLLECTION, CAP, 4);
+        bytes[] memory delegated = _asList(_context(_chain2(toSaulo, _link(max)), _args(quest)));
+        bytes memory exec = _depositExec(max.wallet, triple1, VOTE);
+
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _redeemAs(max.dm, own, _asList(exec));
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _redeemAs(saulo.dm, delegated, _asList(exec));
+        // Through the browser key's user operation, the EntryPoint reports the failure.
+        assertFalse(_redeemOp(max, own, _asList(exec)));
+
+        vm.prank(makeAddr("safe"));
+        enforcer.unpause();
+        assertTrue(_redeemOp(max, own, _asList(exec)));
+        assertTrue(_redeemOp(saulo, delegated, _asList(exec)));
     }
 
     /// The manager link caps every delegated vote of the owner per execution; the delegation's

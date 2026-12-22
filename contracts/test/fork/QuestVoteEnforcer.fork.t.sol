@@ -6,6 +6,9 @@ import {ModeLib, ModeCode} from "@erc7579/lib/ModeLib.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {IEntryPoint} from "@account-abstraction/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/interfaces/PackedUserOperation.sol";
 
@@ -17,6 +20,7 @@ import {DeleGatorCore} from "@delegation-framework/DeleGatorCore.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
 import {EnforcerProxy} from "../utils/EnforcerProxy.sol";
+import {QuestVoteEnforcerV2Mock} from "../mocks/QuestVoteEnforcerV2Mock.sol";
 
 /// @notice Minimal view of the framework's TimestampEnforcer, to check the deployed contract.
 interface ITimestampEnforcer {
@@ -612,6 +616,111 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes memory exec = _depositExec(walletA, triple1, VOTE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
         _redeem(walletB, chain, quest, entry1, exec);
+    }
+
+    ////////////////////////////// Upgrade and pause (ADR 0110) //////////////////////////////
+
+    /// The Safe queues an upgrade on the Timelock, waits its delay and executes it.
+    function _upgradeThroughTheTimelock(address newImplementation) internal {
+        bytes memory data = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (newImplementation, ""));
+        vm.prank(safe);
+        timelock.schedule(address(enforcer), 0, data, bytes32(0), bytes32(0), UPGRADE_DELAY);
+        bytes32 id = timelock.hashOperation(address(enforcer), 0, data, bytes32(0), bytes32(0));
+        vm.warp(block.timestamp + UPGRADE_DELAY - 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                TimelockController.TimelockUnexpectedOperationState.selector,
+                id,
+                bytes32(2 ** uint256(TimelockController.OperationState.Ready))
+            )
+        );
+        vm.prank(safe);
+        timelock.execute(address(enforcer), 0, data, bytes32(0), bytes32(0));
+        vm.warp(block.timestamp + 1);
+        vm.prank(safe);
+        timelock.execute(address(enforcer), 0, data, bytes32(0), bytes32(0));
+        address current = address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT))));
+        assertEq(current, newImplementation, "upgrade did not land");
+    }
+
+    /// The end-to-end check of ADR 0110 on the real DelegationManager: delegations signed before
+    /// an upgrade, one used before it, then the upgrade through the 7-day Timelock, on a quest
+    /// whose window stays open across the delay. The used one stays used; the unused one votes.
+    function test_Fork_Upgrade_ADelegationSignedBeforeVotesAfter() public {
+        address fixtures = makeAddr("fixtureCreator");
+        bytes32 longQuest = _atom(fixtures, "quest-vote-enforcer-fork-fixture: long quest");
+        _triple(fixtures, longQuest, BEST_OF, COLLECTION);
+        bytes32 longTriple1 = _triple(fixtures, entry1, BEST_OF, longQuest);
+        bytes32 longTriple2 = _triple(fixtures, entry2, BEST_OF, longQuest);
+        // Started 3 days ago, ends in 14: the window stays open for 13 days.
+        uint256 longEnd = block.timestamp + 14 days;
+        _scheduleBy(admin, longQuest, start, longEnd);
+        Delegation memory collectionVoice = _aToB();
+        Delegation memory daoVoice = _aToBDao();
+
+        _redeemLong(walletB, _chain1(collectionVoice), longQuest, entry1, longEnd, _depositExec(walletA, longTriple1, VOTE));
+        _upgradeThroughTheTimelock(address(new QuestVoteEnforcerV2Mock()));
+        assertEq(QuestVoteEnforcerV2Mock(address(enforcer)).version(), 2);
+
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(collectionVoice), longQuest), "flag lost");
+        bytes memory again = _depositExec(walletA, longTriple2, VOTE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, _hash(collectionVoice), longQuest)
+        );
+        _redeemLong(walletB, _chain1(collectionVoice), longQuest, entry2, longEnd, again);
+
+        uint256 before = VAULT.getShares(walletA, longTriple2, curveId);
+        _redeemLong(walletB, _chain1(daoVoice), longQuest, entry2, longEnd, _depositExec(walletA, longTriple2, VOTE));
+        assertGt(VAULT.getShares(walletA, longTriple2, curveId), before, "the voice signed before did not vote");
+    }
+
+    /// `_redeem` for a quest scheduled `start .. questEnd`.
+    function _redeemLong(
+        address redeemer,
+        Delegation[] memory chain,
+        bytes32 questId,
+        bytes32 entry,
+        uint256 questEnd,
+        bytes memory exec
+    ) internal {
+        bytes32[] memory entries = new bytes32[](1);
+        entries[0] = entry;
+        bytes memory args = abi.encode(
+            QuestVoteEnforcer.Args({
+                questId: questId,
+                entryIds: entries,
+                startsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(start)), admin: admin}),
+                endsOn: QuestVoteEnforcer.ScheduleWitness({timestamp: bytes(vm.toString(questEnd)), admin: admin})
+            })
+        );
+        _redeemMany(redeemer, _asList(_context(chain, args)), _asList(exec));
+    }
+
+    /// The Safe's pause stops delegated votes and the owner's self-delegation at once; a deposit
+    /// from the wallet directly never meets the enforcer and goes on; unpausing lets votes through.
+    function test_Fork_Pause_StopsVotesThroughTheEnforcerOnly() public {
+        _toWindow();
+        vm.prank(safe);
+        enforcer.pause();
+
+        Delegation[] memory delegated = _chain1(_aToB());
+        bytes memory exec = _depositExec(walletA, triple1, VOTE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _redeem(walletB, delegated, quest, entry1, exec);
+
+        Delegation[] memory own = _chain1(_self(vaA, walletA, pkA));
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _redeem(walletA, own, quest, entry1, exec);
+
+        vm.deal(walletA, walletA.balance + 1 ether);
+        vm.prank(walletA);
+        VAULT.deposit{value: VOTE}(walletA, triple1, curveId, 0);
+        assertGt(VAULT.getShares(walletA, triple1, curveId), 0, "the direct vote did not land");
+
+        vm.prank(safe);
+        enforcer.unpause();
+        _redeem(walletB, _chain1(_aToB()), quest, entry1, _depositExec(walletA, triple1, VOTE));
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(_aToB()), quest));
     }
 
     ////////////////////////////// Relay: narrowing, shared use (ADR 0004) //////////////////////////////
