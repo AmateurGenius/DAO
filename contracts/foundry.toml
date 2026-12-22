@@ -10,6 +10,9 @@ evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
 via_ir = false
+# Every artifact keeps its storage layout, which storage-layout/check.sh reads: without it,
+# `forge inspect` after a plain build reports "storage layout missing from artifact".
+extra_output = ["storageLayout"]
 
 # Public RPC, no secret. Fork tests read INTUITION_TESTNET_RPC first: point it at a local
 # `anvil --fork-url` of this RPC (see .env.example).

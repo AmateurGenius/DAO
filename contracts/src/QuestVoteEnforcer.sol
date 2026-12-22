@@ -114,7 +114,8 @@ contract QuestVoteEnforcer is
     ///         survive every upgrade. Slots from `STORAGE_LOCATION`: 0 `multiVault`, 1 `daoId`, 2
     ///         `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens` (bytes
     ///         0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`, 10 `used`
-    ///         (pinned by `test/QuestVoteEnforcer.layout.t.sol`).
+    ///         (pinned by `storage-layout/QuestVoteEnforcerStorage.json` and
+    ///         `test/QuestVoteEnforcer.layout.t.sol`, spec ADR 0118).
     /// @custom:storage-location erc7201:intuition-box.storage.QuestVoteEnforcer
     struct QuestVoteEnforcerStorage {
         IMultiVault multiVault;

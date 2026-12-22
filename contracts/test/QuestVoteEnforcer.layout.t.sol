@@ -12,8 +12,9 @@ import {EnforcerProxy} from "./utils/EnforcerProxy.sol";
 /// @notice Pins the enforcer's storage (spec ADRs 0114, 0118): the ERC-7201 slot of its namespace,
 ///         each member of `QuestVoteEnforcerStorage` at its offset, read with `vm.load` on the
 ///         proxy, and the OpenZeppelin parents in their own namespaces. A version that moves,
-///         retypes or removes a member fails here; `storage-layout/check.sh` catches a variable
-///         declared outside the namespaces.
+///         retypes or removes a member fails here and in `storage-layout/check.sh`, which also
+///         catches a variable declared outside the namespaces. A version only adds assertions:
+///         the existing ones never change.
 contract QuestVoteEnforcerLayoutTest is Test {
     /// `cast index-erc7201 intuition-box.storage.QuestVoteEnforcer`.
     bytes32 internal constant NAMESPACE = 0x50f8e1063597247dabef0b58ece0d81fcb066aeac7bef7646176dc0d59b2ba00;
