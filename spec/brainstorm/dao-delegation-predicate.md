@@ -15,10 +15,10 @@ The DAO delegation plan makes the domains a fixed tree:
         └── entries             (entry, best of, Quest #1)
 ```
 
-The predicate that links the levels is open. The choice must be made before the mainnet
-deployment because it becomes an immutable (`PART_OF_ID` if the predicate changes). It also
-affects how the graph is read, how the enforcer checks a delegation, and how future values
-and budget lines are scoped.
+The predicate that links Quests to the DAO is open. The enforcer does not read that link
+today, so the choice is a graph/backfill decision, not a new enforcer immutable; the only
+contract-side change is pinning `DAO_ID`. It still affects how the graph is read, how a
+future enforcer check would work, and how future values and budget lines are scoped.
 
 The options seen so far are:
 
@@ -132,13 +132,14 @@ Why `is domain of` over the alternatives:
   make. `is part of` is the safe fallback if the team prefers one generic containment
   predicate everywhere (see Option B).
 
-Whichever name is chosen: add it as a new immutable (`DOMAIN_OF_ID` or `PART_OF_ID`), write a
-short ADR that supersedes ADR 0031 in part, update `spec/plan/dao-delegation-domain.md` and
-`inDomain`, backfill the Quests→DAO triple, and combine the change with the deferred enforcer
-redeploy/delegation-account rework. Tests: a delegation on the DAO votes on every quest; on a
-domain, every quest under it; on one quest, only that quest; a user-created edge outside the
-fixed tree does not widen scope; and a delegation signed before the change is re-checked
-under the new semantics.
+Whichever name is chosen, no new enforcer immutable (`DOMAIN_OF_ID` or `PART_OF_ID`) is
+needed: the contract does not read the Quests→DAO edge today. The only contract-side change
+is pinning `DAO_ID`. Add the predicate as a graph triple, write a short ADR that supersedes
+ADR 0031 in part, update `spec/plan/dao-delegation-domain.md` and `inDomain`, backfill the
+Quests→DAO triple, and fold `DAO_ID` into the deferred enforcer redeploy/delegation-account
+rework. Tests: a delegation on the DAO votes on every quest; on a domain, every quest under
+it; on one quest, only that quest; a user-created edge outside the fixed tree does not widen
+scope; and a delegation signed before the change is re-checked under the new semantics.
 
 ## Open questions
 
