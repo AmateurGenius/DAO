@@ -1069,7 +1069,7 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_terms(), _ownerArgs(quest, entryA), _deposit(wallet, termId, STAKE), wallet);
     }
 
-    ////////////////////////////// Check 3: collection and domain (ADRs 0004, 0008) //////////////////////////////
+    ////////////////////////////// Check 3: collection and domain (ADRs 0004, 0008, 0112) //////////////////////////////
 
     function test_RevertWhen_QuestIsNotInTheCollection() public {
         bytes32 term = vault.calculateTripleId(entryA, bestOf, outsideQuest);
@@ -1081,8 +1081,62 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_termsWith(quest, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
     }
 
-    /// Depth 2 and below are not open yet (ADR 0031): a domain other than the collection or the
-    /// quest is refused even when `(quest, best of, domain)` exists.
+    /// The DAO level (ADR 0112, depth 0) covers every quest of the collection.
+    function test_Owner_DomainEqualToTheDaoPasses() public {
+        _hook(_termsWith(dao, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// The DAO level still needs the quest in the collection: it widens nothing past it.
+    function test_RevertWhen_DaoDomainVotesOnAQuestOutsideTheCollection() public {
+        bytes32 term = vault.calculateTripleId(entryA, bestOf, outsideQuest);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outsideQuest));
+        _hook(_termsWith(dao, CAP), _ownerArgs(outsideQuest, entryA), _deposit(wallet, term, STAKE), wallet);
+    }
+
+    /// Only the DAO's own term id is the DAO level: its counter-triple is another term.
+    function test_RevertWhen_DomainIsTheDaosCounterTriple() public {
+        bytes32 counter = vault.getCounterIdFromTripleId(dao);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, counter));
+        _hook(_termsWith(counter, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// The `intuition.box` atom is not the DAO level, which is the triple `(DAO, of, intuition.box)`.
+    function test_RevertWhen_DomainIsTheIntuitionBoxAtom() public {
+        bytes32 atom = vault.calculateAtomId("intuition.box");
+        vault.setTermCreated(atom, true);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, atom));
+        _hook(_termsWith(atom, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// The predicate between the levels is not read (ADR 0112): a triple anyone can create that
+    /// links the collection to the DAO is no level of its own.
+    function test_RevertWhen_DomainIsATripleLinkingTheCollectionToTheDao() public {
+        bytes32 link = vault.calculateTripleId(collection, keccak256("of"), dao);
+        vault.setTermCreated(link, true);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        _hook(_termsWith(link, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// Nor is a triple anyone can create that links the quest to the DAO.
+    function test_RevertWhen_DomainIsATripleLinkingTheQuestToTheDao() public {
+        bytes32 link = vault.calculateTripleId(quest, bestOf, dao);
+        vault.setTermCreated(link, true);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        _hook(_termsWith(link, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// Three levels only (ADR 0112): any other domain, created or not, is refused.
+    function testFuzz_RevertWhen_DomainIsNeitherTheDaoNorTheCollectionNorTheQuest(bytes32 domain, bool created)
+        public
+    {
+        vm.assume(domain != dao && domain != collection && domain != quest);
+        vault.setTermCreated(domain, created);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, domain));
+        _hook(_termsWith(domain, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
+    }
+
+    /// Depth 3 and below are not open (ADRs 0031, 0112): a domain other than the DAO, the
+    /// collection or the quest is refused even when `(quest, best of, domain)` exists.
     function test_RevertWhen_DomainIsATopicHoldingTheQuest() public {
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, topic));
         _hook(_termsWith(topic, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), wallet);
@@ -1541,6 +1595,29 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_termsWith(quest, CAP), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
     }
 
+    /// A DAO delegation (ADR 0112) votes once on each quest of the collection.
+    function test_Delegate_DaoDomainVotesOnceOnEachQuest() public {
+        _toWindow();
+        bytes memory terms = _termsWith(dao, CAP);
+        bytes32 otherTerm = vault.calculateTripleId(entryA, bestOf, otherQuest);
+        _hook(terms, _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
+        _hook(terms, _args(otherQuest, entryA), _deposit(wallet, otherTerm, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+        assertTrue(enforcer.isUsed(manager, HASH, otherQuest));
+        bytes memory again = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, HASH, quest));
+        _hook(terms, _args(quest, entryA), again, delegate);
+    }
+
+    /// A DAO delegation keeps every delegated rule: here the window.
+    function test_RevertWhen_DaoDelegateVotesOutsideTheWindow() public {
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(
+            abi.encodeWithSelector(QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, END, block.timestamp)
+        );
+        _hook(_termsWith(dao, CAP), _args(quest, entryA), exec, delegate);
+    }
+
     function test_RevertWhen_DelegateVotesOutsideTheDomain() public {
         _toWindow();
         bytes32 term = vault.calculateTripleId(entryA, bestOf, otherQuest);
@@ -1637,6 +1714,11 @@ contract QuestVoteEnforcerTest is Test {
         bytes memory exec = _deposit(stranger, tripleA, STAKE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidReceiver.selector, stranger, wallet));
         _hookLink(terms, _ownerArgs(quest, entryA), exec, va, dm);
+    }
+
+    /// The owner's manager link may name the DAO level (ADR 0112).
+    function test_OwnVote_DaoDomainPasses() public {
+        _hookLink(_managerTerms(dao, CAP), _ownerArgs(quest, entryA), _deposit(wallet, tripleA, STAKE), va, dm);
     }
 
     function test_RevertWhen_OwnVoteIsOutsideTheDomain() public {

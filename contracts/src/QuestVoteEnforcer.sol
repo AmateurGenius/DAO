@@ -51,8 +51,9 @@ contract QuestVoteEnforcer is
     ///         `abi.encode(wallet, domainId, capPerQuest, manager, delegateLink)` for either with the
     ///         delegate's manager link checked (spec ADR 0039).
     /// @param wallet The owner's wallet: the only receiver allowed; a redeemer equal to it is the owner.
-    /// @param domainId The domain atom: the collection (depth 0, every quest) or one quest (depth 1,
-    ///        that quest only) (spec ADRs 0004, 0031).
+    /// @param domainId The domain's term id: the DAO (depth 0) or the collection (depth 1), each
+    ///        covering every quest of the collection, or one quest (depth 2, that quest only) (spec
+    ///        ADRs 0004, 0031, 0112).
     /// @param capPerQuest The most TRUST, in wei, one delegated execution may deposit on a quest.
     /// @param manager The owner's delegation manager on a manager link (the voting account to
     ///        delegation manager link); zero on a delegation or a relay.
@@ -670,11 +671,12 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 3: `(quest, best of, collection)` exists (spec ADR 0008), and the quest is the
-    ///      domain (depth 1) or the domain is the collection (depth 0). No other domain passes, even
-    ///      when `(quest, best of, domain)` exists: anyone can create that triple, so it would let a
-    ///      quest-scoped delegation vote on any quest (spec ADR 0031). Deeper domains wait for an
-    ///      attested path.
+    /// @dev Check 3: `(quest, best of, collection)` exists (spec ADR 0008), and the domain is the
+    ///      quest (depth 2), the collection (depth 1) or the DAO (depth 0) (spec ADR 0112). No other
+    ///      domain passes, even when a triple links it to the quest, the collection or the DAO:
+    ///      anyone can create such a triple, so it would let a narrow delegation vote on any quest
+    ///      (spec ADR 0031). The predicate between the levels is not read: the three ids are the
+    ///      settings'. Deeper domains wait for an attested path.
     function _validateDomain(bytes32 _questId, bytes32 _domainId) private view {
         QuestVoteEnforcerStorage storage $ = _getStorage();
         IMultiVault vault_ = $.multiVault;
@@ -682,7 +684,9 @@ contract QuestVoteEnforcer is
         if (!vault_.isTermCreated(vault_.calculateTripleId(_questId, $.bestOfId, collectionId_))) {
             revert QuestNotInCollection(_questId);
         }
-        if (_domainId != collectionId_ && _domainId != _questId) revert QuestNotInDomain(_questId, _domainId);
+        if (_domainId != _questId && _domainId != collectionId_ && _domainId != $.daoId) {
+            revert QuestNotInDomain(_questId, _domainId);
+        }
     }
 
     /// @dev Check 5b: both schedule triples count, and `start + DELEGATE_OPENS <= now <=

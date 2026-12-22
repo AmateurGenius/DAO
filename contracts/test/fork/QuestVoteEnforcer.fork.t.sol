@@ -306,6 +306,18 @@ contract QuestVoteEnforcerForkTest is Test {
         );
     }
 
+    /// A's voice to B's wallet at the DAO level (spec ADR 0112), 1 TRUST per quest.
+    function _aToBDao() internal view returns (Delegation memory) {
+        return _sign(pkA, _delegation(vaA, walletB, ROOT_AUTHORITY, _only(_qve(walletA, dao, CAP)), 5));
+    }
+
+    /// Relay: B's wallet passes A's DAO-level voice to C's wallet, at `domainId`.
+    function _relayBToCForADao(bytes32 domainId) internal view returns (Delegation memory) {
+        return _sign(
+            pkB, _delegation(walletB, walletC, MANAGER.getDelegationHash(_aToBDao()), _only(_qve(walletA, domainId, CAP)), 6)
+        );
+    }
+
     function _chain1(Delegation memory a) internal pure returns (Delegation[] memory c) {
         c = new Delegation[](1);
         c[0] = a;
@@ -517,6 +529,89 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
         _redeem(walletC, chain, quest2, entry1, exec);
+    }
+
+    ////////////////////////////// The DAO level (ADR 0112) //////////////////////////////
+
+    /// A DAO delegation votes once on each quest of the collection, on the real vault and manager.
+    function test_Fork_DaoDelegation_VotesOnceOnEachQuest() public {
+        _toWindow();
+        Delegation memory d = _aToBDao();
+        vm.expectEmit(true, true, true, true, address(enforcer));
+        emit QuestVoteEnforcer.DelegationUsed(address(MANAGER), _hash(d), quest, walletA, walletB);
+        _redeem(walletB, _chain1(d), quest, entry1, _depositExec(walletA, triple1, VOTE));
+        _redeem(walletB, _chain1(d), quest2, entry1, _depositExec(walletA, quest2Triple, VOTE));
+        assertGt(VAULT.getShares(walletA, triple1, curveId), 0, "shares not on the owner's wallet");
+        assertGt(VAULT.getShares(walletA, quest2Triple, curveId), 0, "shares not on the owner's wallet");
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(d), quest));
+        assertTrue(enforcer.isUsed(address(MANAGER), _hash(d), quest2));
+    }
+
+    function test_Fork_RevertWhen_DaoDelegationVotesTwiceOnAQuest() public {
+        _toWindow();
+        Delegation memory d = _aToBDao();
+        _redeem(walletB, _chain1(d), quest, entry1, _depositExec(walletA, triple1, VOTE));
+        Delegation[] memory chain = _chain1(d);
+        bytes memory exec = _depositExec(walletA, triple2, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.DelegationAlreadyUsed.selector, _hash(d), quest));
+        _redeem(walletB, chain, quest, entry2, exec);
+    }
+
+    /// The DAO level covers the collection's quests only.
+    function test_Fork_RevertWhen_DaoDelegationVotesOnAQuestOutsideTheCollection() public {
+        _toWindow();
+        address fixtures = makeAddr("fixtureCreator");
+        bytes32 outside = _atom(fixtures, "quest-vote-enforcer-fork-fixture: quest outside the collection");
+        bytes32 term = _triple(fixtures, entry1, BEST_OF, outside);
+        Delegation[] memory chain = _chain1(_aToBDao());
+        bytes memory exec = _depositExec(walletA, term, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInCollection.selector, outside));
+        _redeem(walletB, chain, outside, entry1, exec);
+    }
+
+    /// A relay narrows the DAO level to the collection: still every quest.
+    function test_Fork_DaoRelay_NarrowedToTheCollectionVotesOnEveryQuest() public {
+        _toWindow();
+        Delegation[] memory chain = _chain2(_relayBToCForADao(COLLECTION), _aToBDao());
+        _redeem(walletC, chain, quest2, entry1, _depositExec(walletA, quest2Triple, VOTE));
+        assertGt(VAULT.getShares(walletA, quest2Triple, curveId), 0);
+    }
+
+    /// A relay narrows the DAO level to one quest: that quest only.
+    function test_Fork_DaoRelay_NarrowedToOneQuestVotesOnItOnly() public {
+        _toWindow();
+        _redeem(walletC, _chain2(_relayBToCForADao(quest), _aToBDao()), quest, entry1, _depositExec(walletA, triple1, VOTE));
+        assertGt(VAULT.getShares(walletA, triple1, curveId), 0);
+        Delegation[] memory chain = _chain2(_relayBToCForADao(quest), _aToBDao());
+        bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        _redeem(walletC, chain, quest2, entry1, exec);
+    }
+
+    /// A relay that names the DAO under a one-quest delegation widens nothing: the parent's own
+    /// caveat still refuses every other quest.
+    function test_Fork_RevertWhen_RelayWidensAQuestDelegationToTheDao() public {
+        _toWindow();
+        Delegation memory root = _aToCQuestOnly();
+        Delegation memory relay =
+            _sign(pkC, _delegation(walletC, walletB, _hash(root), _only(_qve(walletA, dao, CAP)), 7));
+        Delegation[] memory chain = _chain2(relay, root);
+        bytes memory exec = _depositExec(walletA, quest2Triple, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest2, quest));
+        _redeem(walletB, chain, quest2, entry1, exec);
+    }
+
+    /// A triple anyone can create that links the collection to the DAO is no level (ADR 0112).
+    function test_Fork_RevertWhen_DomainIsAUserTripleLinkingTheCollectionToTheDao() public {
+        _toWindow();
+        vm.deal(walletB, walletB.balance + 1 ether);
+        bytes32 link = _triple(walletB, COLLECTION, VAULT.calculateAtomId("quest-vote-enforcer-fork-fixture: of"), dao);
+        Delegation memory d =
+            _sign(pkA, _delegation(vaA, walletB, ROOT_AUTHORITY, _only(_qve(walletA, link, CAP)), 8));
+        Delegation[] memory chain = _chain1(d);
+        bytes memory exec = _depositExec(walletA, triple1, VOTE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.QuestNotInDomain.selector, quest, link));
+        _redeem(walletB, chain, quest, entry1, exec);
     }
 
     ////////////////////////////// Relay: narrowing, shared use (ADR 0004) //////////////////////////////

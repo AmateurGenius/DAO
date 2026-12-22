@@ -1,6 +1,6 @@
 # Plan: a delegation for the whole DAO
 
-**Status:** draft (user, 2026-12-15), before the mainnet deployment of `QuestVoteEnforcer`
+**Status:** plan, being built (user, 2026-12-15; ADR 0110, 2026-12-22): the contract change is built and tested, not deployed (ADR 0112); the predicate between levels is open
 
 ## Goal
 
@@ -31,18 +31,25 @@ domains become a tree:
 
 ## Contract change (`QuestVoteEnforcer`)
 
-- `Config` gains `daoId` (immutable `DAO_ID`), checked non-zero and a created term at deployment.
+- `Config` gains `daoId`, read by `DAO_ID()`. The settings are set by `initialize`, run once by
+  the deployment of the enforcer's proxy (ADR 0110). It refuses a zero `daoId` and one that is not
+  a created term on the vault; the deploy script also requires a triple (ADR 0119).
 - `_validateDomain` passes when the domain is `DAO_ID`, `COLLECTION_ID` (Quests) or the quest
   voted on. Any other domain still reverts `QuestNotInDomain` (ADR 0031 holds: no level comes
-  from a triple anyone can create; the DAO and Quests are fixed in the contract).
+  from a triple anyone can create; the DAO and Quests are settings of the contract) (ADR 0112).
 - The quest's membership in Quests stays a triple check `(quest, P, Quests)`. Today `P` is
-  `best of` (`BEST_OF_ID`). If the open predicate decision picks another one for the quest →
-  Quests link, it becomes a new immutable (`PART_OF_ID`), so it must be settled **before** the
-  mainnet deployment: the contract cannot change after.
+  `best of` (`BEST_OF_ID`). The contract does not read the predicate between Quests and the DAO.
+  If the open predicate decision picks another one for the quest → Quests link, it becomes a new
+  setting (`PART_OF_ID`) in a new version, which takes effect only after the Timelock's 7-day
+  delay (ADR 0110). Delegations name the proxy, so they keep working across the upgrade.
+- `DAO_ID` and `COLLECTION_ID` are in every delegation's signed terms: an upgrade that changes
+  either stops the delegations that name the old id. Both are final at the mainnet deployment.
 - Tests: a delegation on the DAO votes on any quest; on Quests, same; on one quest, that quest
-  only; any other domain reverts, including a triple `(Quests, P, X)` someone created.
+  only; any other domain reverts, created or not, including a triple someone created that links a
+  quest or Quests to the DAO (`contracts/test/QuestVoteEnforcer.t.sol`,
+  `contracts/test/fork/QuestVoteEnforcer.fork.t.sol`).
 - SECURITY_REVIEW.md: an addendum for the new domain, reviewed by the `contract-reviewer` pass.
-- New ADR superseding 0031 in part (three fixed levels).
+- ADR 0112 supersedes 0031 in part (three fixed levels).
 
 ## App change
 

@@ -139,9 +139,11 @@ contract QuestVoteEnforcerHandler is Test {
             );
     }
 
-    /// Runs the hook as the DelegationManager; true when it accepts.
+    /// Runs the hook as the DelegationManager; true when it accepts. Delegation 2 names the DAO
+    /// level, the others the collection (spec ADR 0112): both cover the two quests.
     function _hook(bytes32 hash, uint256 q, bytes memory exec, address redeemer) internal returns (bool) {
-        bytes memory terms = abi.encode(wallet, enforcer.COLLECTION_ID(), CAP);
+        bytes32 domain = hash == hashes[1] ? enforcer.DAO_ID() : enforcer.COLLECTION_ID();
+        bytes memory terms = abi.encode(wallet, domain, CAP);
         bytes memory args = _args(quests[q]);
         vm.prank(manager);
         try enforcer.beforeHook(terms, args, ModeLib.encodeSimpleSingle(), exec, hash, address(0), redeemer) {
