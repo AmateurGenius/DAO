@@ -3024,8 +3024,8 @@ deploy path.
 ## Corrections to the section above, and the explorer of 1155 (2026-12-22)
 
 - **The rehearsal's broadcast ran without `--slow`.** Forge sent the three creations without
-  waiting for each receipt, and anvil, which mines each transaction as it arrives, put the
-  Timelock and the proxy in block 12848694. Forge 1.7.1 then wrote their hashes crosswise. The
+  waiting for each receipt, and the Timelock's and the proxy's reached anvil together, which
+  mined both in block 12848694. Forge 1.7.1 then wrote their hashes crosswise. The
   section above says forge mined them; anvil did. The runbook's broadcast uses `--slow`, which was
   not rehearsed.
 - **ADR 0127**, Proposed, on `feat/dao-domain-core`, now records the receipt pairing, the two
