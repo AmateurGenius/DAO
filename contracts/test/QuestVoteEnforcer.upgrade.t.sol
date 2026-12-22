@@ -7,6 +7,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 
@@ -143,6 +144,13 @@ contract QuestVoteEnforcerUpgradeTest is Test {
 
     function _upgradeData(address newImplementation) internal pure returns (bytes memory) {
         return abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (newImplementation, ""));
+    }
+
+    /// An upgrade to `v2` that runs its setup in the same call.
+    function _upgradeWithSetupData() internal view returns (bytes memory) {
+        return abi.encodeCall(
+            UUPSUpgradeable.upgradeToAndCall, (address(v2), abi.encodeCall(QuestVoteEnforcerV2Mock.initializeV2, ()))
+        );
     }
 
     function _scheduleOn(address target, bytes memory data, uint256 delay) internal {
@@ -334,6 +342,69 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         enforcer.initialize(c, enforcerOwner, address(timelock), safe, none);
     }
 
+    ////////////////////////////// A version's setup, and value sent with an upgrade //////////////////////////////
+
+    /// A version's setup runs inside the scheduled `upgradeToAndCall`, so nothing runs between the
+    /// upgrade and the setup.
+    function test_Upgrade_RunsTheNextVersionsSetupInTheScheduledCall() public {
+        bytes memory data = _upgradeWithSetupData();
+        _scheduleOn(address(enforcer), data, DELAY);
+        vm.warp(block.timestamp + DELAY);
+        vm.expectEmit(address(enforcer));
+        emit Initializable.Initialized(2);
+        _executeOn(address(enforcer), data);
+        assertEq(QuestVoteEnforcerV2Mock(address(enforcer)).version(), 2);
+    }
+
+    /// `reinitializer` alone would let anyone run the setup of a version upgraded without it, and
+    /// choose its new settings: the setup also checks that the Timelock calls it.
+    function testFuzz_RevertWhen_AnyoneButTheTimelockRunsTheNextVersionsSetup(address who) public {
+        vm.assume(who != address(timelock));
+        _upgradeTo(address(v2));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotTheTimelock.selector, who));
+        vm.prank(who);
+        QuestVoteEnforcerV2Mock(address(enforcer)).initializeV2();
+    }
+
+    function test_RevertWhen_TheNextVersionsSetupRunsTwice() public {
+        bytes memory data = _upgradeWithSetupData();
+        _scheduleOn(address(enforcer), data, DELAY);
+        vm.warp(block.timestamp + DELAY);
+        _executeOn(address(enforcer), data);
+        bytes memory again = abi.encodeCall(QuestVoteEnforcerV2Mock.initializeV2, ());
+        _scheduleOn(address(enforcer), again, DELAY);
+        vm.warp(block.timestamp + DELAY);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        _executeOn(address(enforcer), again);
+    }
+
+    /// TRUST sent with an upgrade cannot stay in the proxy, which could never send it back: with
+    /// no setup, ERC-1967 refuses any value.
+    function test_RevertWhen_TheUpgradeCarriesValue() public {
+        bytes memory data = _upgradeData(address(v2));
+        vm.prank(safe);
+        timelock.schedule(address(enforcer), 1, data, bytes32(0), bytes32(0), DELAY);
+        vm.warp(block.timestamp + DELAY);
+        vm.deal(safe, 1);
+        vm.expectRevert(ERC1967Utils.ERC1967NonPayable.selector);
+        vm.prank(safe);
+        timelock.execute{value: 1}(address(enforcer), 1, data, bytes32(0), bytes32(0));
+        assertEq(_implementationOf(address(enforcer)), address(implementation));
+    }
+
+    /// With a setup, the value reaches the setup, which is not payable.
+    function test_RevertWhen_TheUpgradeAndItsSetupCarryValue() public {
+        bytes memory data = _upgradeWithSetupData();
+        vm.prank(safe);
+        timelock.schedule(address(enforcer), 1, data, bytes32(0), bytes32(0), DELAY);
+        vm.warp(block.timestamp + DELAY);
+        vm.deal(safe, 1);
+        vm.expectRevert(Address.FailedInnerCall.selector);
+        vm.prank(safe);
+        timelock.execute{value: 1}(address(enforcer), 1, data, bytes32(0), bytes32(0));
+        assertEq(_implementationOf(address(enforcer)), address(implementation));
+    }
+
     ////////////////////////////// A delegation naming the implementation //////////////////////////////
 
     /// The implementation holds no settings, so a delegation that names it instead of the proxy
@@ -354,12 +425,13 @@ contract QuestVoteEnforcerUpgradeTest is Test {
     }
 
     /// Even an execution aimed at the zero address, which matches the empty vault setting, stops
-    /// at the first vault read: there is no code there to answer.
+    /// at the first vault read: there is no code there to answer, so the decoder reverts with no
+    /// data (`bytes("")` matches an empty revert only).
     function test_RevertWhen_ADelegationNamesTheImplementationAndTargetsZero() public {
         ModeCode mode = ModeLib.encodeSimpleSingle();
         bytes memory exec = _deposit(address(0));
         bytes memory args = _args();
-        vm.expectRevert();
+        vm.expectRevert(bytes(""));
         vm.prank(manager);
         implementation.beforeHook(abi.encode(wallet, collection, CAP), args, mode, exec, HASH, address(0), delegate);
     }
