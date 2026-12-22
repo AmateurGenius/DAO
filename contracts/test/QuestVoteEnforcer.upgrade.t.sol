@@ -13,7 +13,6 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/U
 import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {DeployQuestVoteEnforcer} from "../script/DeployQuestVoteEnforcer.s.sol";
-import {RaiseUpgradeDelay} from "../script/RaiseUpgradeDelay.s.sol";
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
 import {MockMultiVault} from "./mocks/MockMultiVault.sol";
@@ -33,8 +32,8 @@ contract WrongSlotImplementation {
 ///         Safe as the only proposer and executor (spec ADRs 0110, 0115, 0119): who may upgrade,
 ///         when, to what, and what survives an upgrade. The tests run at the 7 days the Safe
 ///         raises the delay to, except the launch's, which start at the deploy script's delay of
-///         0 (spec ADR 0132). Votes are driven as the DelegationManager drives them, against
-///         `MockMultiVault`.
+///         0 (spec ADR 0132); `RaiseUpgradeDelay.t.sol` tests the raise. Votes are driven as the
+///         DelegationManager drives them, against `MockMultiVault`.
 contract QuestVoteEnforcerUpgradeTest is Test {
     /// The delay once the Safe raised it (spec ADR 0132).
     uint256 internal constant DELAY = 7 days;
@@ -271,7 +270,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         assertEq(timelock.getMinDelay(), 1 days);
     }
 
-    ////////////////////////////// At the launch: a delay of 0, raised by the Safe (ADR 0132) //////////////////////////////
+    ////////////////////////////// At the launch: a delay of 0 (ADR 0132) //////////////////////////////
 
     /// Replaces the suite's Timelock and proxy with the launch's: a Timelock created with the
     /// deploy script's delay, the Safe its only proposer, canceller and executor.
@@ -282,12 +281,6 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         address[] memory admins = new address[](1);
         admins[0] = admin;
         enforcer = EnforcerProxy.deploy(implementation, _config(), enforcerOwner, address(timelock), safe, admins);
-    }
-
-    /// The Safe sends one of the transactions `RaiseUpgradeDelay` prints.
-    function _send(RaiseUpgradeDelay.SafeTransaction memory transaction) internal {
-        vm.prank(safe);
-        Address.functionCallWithValue(transaction.to, transaction.data, transaction.value);
     }
 
     function test_Launch_TheTimelockStartsWithNoDelay() public {
@@ -303,78 +296,6 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         _scheduleOn(address(enforcer), data, 0);
         _executeOn(address(enforcer), data);
         assertEq(_implementationOf(address(enforcer)), address(v2));
-    }
-
-    /// The two printed transactions, sent back to back, raise the delay to 7 days; from then on
-    /// an upgrade waits the 7 days.
-    function test_Launch_TheSafeRaisesTheDelayToSevenDaysThenAnUpgradeWaits() public {
-        _launch();
-        RaiseUpgradeDelay raiser = new RaiseUpgradeDelay();
-        (RaiseUpgradeDelay.SafeTransaction memory schedule, RaiseUpgradeDelay.SafeTransaction memory execute) =
-            raiser.transactions(timelock);
-        bytes32 raise = raiser.operationId(timelock);
-        _send(schedule);
-        assertTrue(timelock.isOperationReady(raise), "the raise waits");
-        _send(execute);
-        assertTrue(timelock.isOperationDone(raise));
-        assertEq(timelock.getMinDelay(), 7 days);
-
-        bytes memory data = _upgradeData(address(v2));
-        vm.expectRevert(abi.encodeWithSelector(TimelockController.TimelockInsufficientDelay.selector, 0, 7 days));
-        _scheduleOn(address(enforcer), data, 0);
-        _scheduleOn(address(enforcer), data, 7 days);
-        bytes32 upgrade = timelock.hashOperation(address(enforcer), 0, data, bytes32(0), bytes32(0));
-        vm.warp(block.timestamp + 7 days - 1);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                TimelockController.TimelockUnexpectedOperationState.selector, upgrade, _readyBitmap()
-            )
-        );
-        _executeOn(address(enforcer), data);
-        vm.warp(block.timestamp + 1);
-        _executeOn(address(enforcer), data);
-        assertEq(_implementationOf(address(enforcer)), address(v2));
-    }
-
-    /// Each printed transaction names the Timelock, sends no TRUST and carries the Timelock's own
-    /// encoding of the raise.
-    function test_Launch_TheTwoTransactionsCallTheTimelockWithNoValue() public {
-        _launch();
-        (RaiseUpgradeDelay.SafeTransaction memory schedule, RaiseUpgradeDelay.SafeTransaction memory execute) =
-            new RaiseUpgradeDelay().transactions(timelock);
-        bytes memory raise = abi.encodeCall(TimelockController.updateDelay, (7 days));
-        assertEq(schedule.to, address(timelock));
-        assertEq(execute.to, address(timelock));
-        assertEq(schedule.value + execute.value, 0);
-        assertEq(
-            schedule.data,
-            abi.encodeCall(TimelockController.schedule, (address(timelock), 0, raise, bytes32(0), bytes32(0), 0))
-        );
-        assertEq(
-            execute.data,
-            abi.encodeCall(TimelockController.execute, (address(timelock), 0, raise, bytes32(0), bytes32(0)))
-        );
-    }
-
-    /// `run` reads the Timelock from `TIMELOCK_ADDRESS` (the only variable a test here sets) and
-    /// returns the same two transactions.
-    function test_Launch_TheScriptReadsTheTimelockFromTheEnvironment() public {
-        _launch();
-        vm.setEnv("TIMELOCK_ADDRESS", vm.toString(address(timelock)));
-        RaiseUpgradeDelay raiser = new RaiseUpgradeDelay();
-        (RaiseUpgradeDelay.SafeTransaction memory schedule, RaiseUpgradeDelay.SafeTransaction memory execute) =
-            raiser.run();
-        (RaiseUpgradeDelay.SafeTransaction memory expectedSchedule, RaiseUpgradeDelay.SafeTransaction memory expected) =
-            raiser.transactions(timelock);
-        assertEq(abi.encode(schedule), abi.encode(expectedSchedule));
-        assertEq(abi.encode(execute), abi.encode(expected));
-    }
-
-    /// Once the delay is 7 days, the script prints no raise (the suite's own Timelock waits 7 days).
-    function test_RevertWhen_TheScriptRaisesADelayAlreadyRaised() public {
-        RaiseUpgradeDelay raiser = new RaiseUpgradeDelay();
-        vm.expectRevert(abi.encodeWithSelector(RaiseUpgradeDelay.DelayAlreadyRaised.selector, 7 days));
-        raiser.transactions(timelock);
     }
 
     ////////////////////////////// What an upgrade may point to //////////////////////////////

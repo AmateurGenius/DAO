@@ -82,7 +82,8 @@ contract DeployQuestVoteEnforcer is Script {
     uint64 public constant DELEGATE_CLOSES = 1 days;
     /// @notice The Timelock's delay at the launch, on every chain: 0, so an upgrade lands as soon as
     ///         the Safe executes it, until the Safe raises the delay to 7 days with the two
-    ///         transactions `RaiseUpgradeDelay` prints (spec ADR 0132).
+    ///         transactions `RaiseUpgradeDelay` prints once no operation is pending (spec ADRs
+    ///         0132, 0141).
     uint256 public constant UPGRADE_DELAY = 0;
     /// @notice The Delegation Framework v1.3.0 DelegationManager, the only caller of the enforcer's
     ///         hook (spec ADR 0122), at its canonical CREATE2 address on 13579 and 1155.
