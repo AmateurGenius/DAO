@@ -49,8 +49,7 @@ export interface PinnedThing {
 export const ENFORCER_GRAPH_PREDICATES = {
   of: {
     name: "of",
-    description:
-      "Links a thing to the one it belongs to: (DAO, of, intuition.box) is intuition.box's DAO.",
+    description: "Links a thing to the one it belongs to.",
     image: "",
     url: "",
   },
