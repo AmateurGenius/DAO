@@ -139,6 +139,7 @@ const broadcastSchema = z.object({
     z.object({
       status: z.string(),
       transactionHash: z.string(),
+      contractAddress: z.string().nullish(),
       blockNumber: z.string(),
     }),
   ),
@@ -149,7 +150,12 @@ const broadcastSchema = z.object({
 /** The deploy script creates these three, in this order (ADR 0119). */
 const CREATED = ["QuestVoteEnforcer", "TimelockController", "ERC1967Proxy"];
 
-/** The contracts the deploy script created on `chainId`, from forge's `run-latest.json`. */
+/**
+ * The contracts the deploy script created on `chainId`, from forge's
+ * `run-latest.json`, each with the receipt that names it as created: forge
+ * 1.7.1 may write the hashes of two creations mined in one block against each
+ * other's entries, while each receipt is the chain's answer for its own hash.
+ */
 export function readBroadcast(
   json: unknown,
   chainId: number,
@@ -170,15 +176,20 @@ export function readBroadcast(
         `The broadcast record creates ${creations.length} ${name}, not one`,
       );
     const [{ hash, contractAddress }] = creations;
-    const receipt = record.receipts.find(
-      (r) => r.transactionHash.toLowerCase() === hash.toLowerCase(),
-    );
+    const receipt = contractAddress
+      ? record.receipts.find(
+          (r) =>
+            r.contractAddress?.toLowerCase() === contractAddress.toLowerCase(),
+        )
+      : undefined;
     if (receipt?.status !== "0x1" || !contractAddress)
-      throw new Error(`${name}'s transaction ${hash} did not succeed`);
+      throw new Error(
+        `${name}'s transaction ${receipt?.transactionHash ?? hash} did not succeed`,
+      );
     return {
       address: getAddress(contractAddress),
       // a receipt's hash, read as the 32-byte hex forge writes
-      hash: hash as Hex,
+      hash: receipt.transactionHash as Hex,
       block: BigInt(receipt.blockNumber),
     };
   });

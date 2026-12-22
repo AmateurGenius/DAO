@@ -49,7 +49,8 @@ const DAYS = 86_400n;
 /**
  * The fields `readBroadcast` reads of the deploy script's record, as forge
  * 1.7.1 wrote it on a local fork of 13579 (2026-12-22): addresses lowercased,
- * block numbers in hex. `commit` is the short hash forge records in a git tree.
+ * block numbers in hex, and each creation's receipt naming the contract it
+ * created. `commit` is the short hash forge records in a git tree.
  */
 const tx = (hash: Hex, contractName: string, contractAddress: string) => ({
   hash,
@@ -59,11 +60,13 @@ const tx = (hash: Hex, contractName: string, contractAddress: string) => ({
 });
 const receipt = (
   transactionHash: Hex,
+  contractAddress: string,
   blockNumber: string,
   status = "0x1",
 ) => ({
   status,
   transactionHash,
+  contractAddress,
   blockNumber,
 });
 const IMPL_TX: Hex =
@@ -77,9 +80,9 @@ const BROADCAST = {
     tx(PROXY_TX, "ERC1967Proxy", PROXY.toLowerCase()),
   ],
   receipts: [
-    receipt(IMPL_TX, "0x9c6326"),
-    receipt(TIMELOCK_TX, "0x9c6327"),
-    receipt(PROXY_TX, "0x9c6328"),
+    receipt(IMPL_TX, IMPLEMENTATION.toLowerCase(), "0x9c6326"),
+    receipt(TIMELOCK_TX, TIMELOCK.toLowerCase(), "0x9c6327"),
+    receipt(PROXY_TX, PROXY.toLowerCase(), "0x9c6328"),
   ],
   chain: CHAIN_ID,
   commit: "d7ef74e",
@@ -129,6 +132,26 @@ describe("readBroadcast: the contracts the deploy script created, from forge's r
     });
   });
 
+  it("takes each contract's transaction and block from the receipt that created it, whichever hash forge wrote beside it", () => {
+    // Forge 1.7.1 wrote the Timelock's and the proxy's hashes against each
+    // other's entries when both were mined in one block, on a fork of 1155
+    // (2026-12-22). Their receipts still named the contracts they created.
+    const [impl, timelock, proxy] = BROADCAST.transactions;
+    const swapped = {
+      ...BROADCAST,
+      transactions: [
+        impl,
+        { ...timelock, hash: PROXY_TX },
+        { ...proxy, hash: TIMELOCK_TX },
+      ],
+    };
+    expect(readBroadcast(swapped, CHAIN_ID)).toMatchObject({
+      timelockBlock: 0x9c6327n,
+      deployTx: PROXY_TX,
+      deployBlock: 0x9c6328n,
+    });
+  });
+
   it("refuses a record of another chain", () => {
     expect(() =>
       readBroadcast({ ...BROADCAST, chain: 1155 }, CHAIN_ID),
@@ -157,7 +180,7 @@ describe("readBroadcast: the contracts the deploy script created, from forge's r
           receipts: [
             implReceipt,
             timelockReceipt,
-            receipt(PROXY_TX, "0x9c6328", "0x0"),
+            receipt(PROXY_TX, PROXY.toLowerCase(), "0x9c6328", "0x0"),
           ],
         },
         CHAIN_ID,
