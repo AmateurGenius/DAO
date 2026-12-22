@@ -28,10 +28,10 @@ import {
  */
 
 /** The Timelock's delay the deploy script sets on every chain (ADR 0132). */
-export const LAUNCH_DELAY = 0n;
+const LAUNCH_DELAY = 0n;
 
 /** The delay the Safe raises it to with `RaiseUpgradeDelay` (ADRs 0132, 0141). */
-export const RAISED_DELAY = 7n * 86_400n;
+const RAISED_DELAY = 7n * 86_400n;
 
 /** OpenZeppelin `TimelockController` 5.0's roles, by the id it keys them with. */
 export const TIMELOCK_ROLES = {
