@@ -64,6 +64,13 @@ export type AccountPredicates = {
   hasDelegationManagerId: Hex | null;
 };
 
+/** The labels the account predicates carry on the graph, as pinned Things. */
+export const ACCOUNT_PREDICATE_LABELS: Record<keyof AccountPredicates, string> =
+  {
+    hasVotingAccountId: "has voting account",
+    hasDelegationManagerId: "has delegation manager",
+  };
+
 export type EnforcerDeployment =
   /** `deployBlock`: where the delegation log scans start; nothing of ours predates the enforcer. */
   | {
@@ -399,12 +406,18 @@ export function encodeQuestVoteArgs({
 /** The `QuestVoteEnforcer` surface the app reads, from `contracts/src/QuestVoteEnforcer.sol`. */
 export const questVoteEnforcerAbi = parseAbi([
   "function MULTI_VAULT() view returns (address)",
+  "function DELEGATION_MANAGER() view returns (address)",
+  "function DAO_ID() view returns (bytes32)",
   "function COLLECTION_ID() view returns (bytes32)",
   "function BEST_OF_ID() view returns (bytes32)",
   "function STARTS_ON_ID() view returns (bytes32)",
   "function ENDS_ON_ID() view returns (bytes32)",
   "function DELEGATE_OPENS() view returns (uint64)",
   "function DELEGATE_CLOSES() view returns (uint64)",
+  "function owner() view returns (address)",
+  "function timelock() view returns (address)",
+  "function pauser() view returns (address)",
+  "function paused() view returns (bool)",
   "function isAdmin(address account) view returns (bool)",
   "function isUsed(address delegationManager, bytes32 delegationHash, bytes32 questId) view returns (bool)",
   "function TERMS_LENGTH() view returns (uint256)",
@@ -413,6 +426,7 @@ export const questVoteEnforcerAbi = parseAbi([
   "function votingAccountOf(address wallet) pure returns (address)",
   "function votingAccountInitCode(address wallet) pure returns (bytes)",
   "event DelegationUsed(address indexed delegationManager, bytes32 indexed delegationHash, bytes32 indexed questId, address wallet, address redeemer)",
+  "event AdminSet(address indexed admin, bool listed)",
 ]);
 
 /**
