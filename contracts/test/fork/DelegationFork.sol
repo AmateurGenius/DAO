@@ -63,6 +63,7 @@ abstract contract DelegationFork is Test {
     uint256 internal constant CAP = 0.5 ether;
     uint256 internal constant VOTE = 0.1 ether;
     uint256 internal constant BUDGET = 5 ether;
+
     struct User {
         address wallet;
         uint256 pk;
@@ -119,9 +120,8 @@ abstract contract DelegationFork is Test {
         assertTrue(_op(u.dm, u.pk, abi.encodeCall(MultiSigDeleGator.addSigner, (u.key)), u.wallet), "addSigner failed");
 
         // 4. The manager link, signed by the wallet through the VA, with its four caveats.
-        managerLinkOf[u.wallet] = abi.encode(
-            _sign(u.pk, _delegation(u.va, u.dm, ROOT_AUTHORITY, _managerCaveats(u.wallet, u.dm), 0))
-        );
+        managerLinkOf[u.wallet] =
+            abi.encode(_sign(u.pk, _delegation(u.va, u.dm, ROOT_AUTHORITY, _managerCaveats(u.wallet, u.dm), 0)));
     }
 
     function _link(User storage u) internal view returns (Delegation memory) {
@@ -136,9 +136,10 @@ abstract contract DelegationFork is Test {
         }
         address[] memory signers = new address[](1);
         signers[0] = wallet;
-        return abi.encodePacked(
-            proxy, abi.encode(MULTISIG_IMPL, abi.encodeCall(MultiSigDeleGator.initialize, (signers, 1)))
-        );
+        return
+            abi.encodePacked(
+                proxy, abi.encode(MULTISIG_IMPL, abi.encodeCall(MultiSigDeleGator.initialize, (signers, 1)))
+            );
     }
 
     function _dmOf(address wallet) internal view returns (address) {
@@ -229,15 +230,17 @@ abstract contract DelegationFork is Test {
     }
 
     /// `carrier`'s DM passes `parent` on to `nextDm`, signed by the carrier's browser key (ADR 0004).
-    function _relay(User storage carrier, Delegation memory parent, address nextDm, bytes32 domain, uint256 cap, uint256 salt)
-        internal
-        view
-        returns (Delegation memory)
-    {
+    function _relay(
+        User storage carrier,
+        Delegation memory parent,
+        address nextDm,
+        bytes32 domain,
+        uint256 cap,
+        uint256 salt
+    ) internal view returns (Delegation memory) {
         address wallet = enforcer.getTermsInfo(parent.caveats[0].terms).wallet;
-        return _sign(
-            carrier.keyPk, _delegation(carrier.dm, nextDm, _hash(parent), _only(_qve(wallet, domain, cap)), salt)
-        );
+        return
+            _sign(carrier.keyPk, _delegation(carrier.dm, nextDm, _hash(parent), _only(_qve(wallet, domain, cap)), salt));
     }
 
     /// Like `_delegate`, naming the delegate's manager link (spec ADR 0039).
@@ -249,21 +252,36 @@ abstract contract DelegationFork is Test {
         bytes memory terms = abi.encode(from.wallet, domain, cap, address(0), _hash(_link(to)));
         return _sign(
             from.keyPk,
-            _delegation(from.dm, to.dm, _hash(_link(from)), _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})), salt)
+            _delegation(
+                from.dm,
+                to.dm,
+                _hash(_link(from)),
+                _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})),
+                salt
+            )
         );
     }
 
     /// Like `_relay`, naming the next delegate's manager link (spec ADR 0039).
-    function _relayLinked(User storage carrier, Delegation memory parent, User storage to, bytes32 domain, uint256 cap, uint256 salt)
-        internal
-        view
-        returns (Delegation memory)
-    {
+    function _relayLinked(
+        User storage carrier,
+        Delegation memory parent,
+        User storage to,
+        bytes32 domain,
+        uint256 cap,
+        uint256 salt
+    ) internal view returns (Delegation memory) {
         address wallet = enforcer.getTermsInfo(parent.caveats[0].terms).wallet;
         bytes memory terms = abi.encode(wallet, domain, cap, address(0), _hash(_link(to)));
         return _sign(
             carrier.keyPk,
-            _delegation(carrier.dm, to.dm, _hash(parent), _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})), salt)
+            _delegation(
+                carrier.dm,
+                to.dm,
+                _hash(parent),
+                _only(Caveat({enforcer: address(enforcer), terms: terms, args: ""})),
+                salt
+            )
         );
     }
 
@@ -355,7 +373,10 @@ abstract contract DelegationFork is Test {
     }
 
     function _depositExec(address receiver, bytes32 termId, uint256 amount) internal view returns (bytes memory) {
-        return abi.encodePacked(address(vault), amount, abi.encodeCall(IMultiVault.deposit, (receiver, termId, curveId, 0)));
+        return
+            abi.encodePacked(
+                address(vault), amount, abi.encodeCall(IMultiVault.deposit, (receiver, termId, curveId, 0))
+            );
     }
 
     /// A one-term `depositBatch` of `amount` on `termId` for `receiver`.

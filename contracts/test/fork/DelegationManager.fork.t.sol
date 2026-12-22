@@ -589,9 +589,14 @@ contract DelegationManagerForkTest is DelegationFork {
     function test_Fork_ANewKeySignsAfterTheWalletAddsIt() public {
         (address key2, uint256 key2Pk) = makeAddrAndKey("max-key-2");
         assertTrue(_op(max.dm, max.pk, abi.encodeCall(MultiSigDeleGator.replaceSigner, (max.key, key2)), max.wallet));
-        Delegation memory d =
-            _sign(key2Pk, _delegation(max.dm, saulo.dm, _hash(_link(max)), _only(_qve(max.wallet, collection, CAP)), 9));
-        _redeemAs(saulo.dm, _asList(_context(_chain2(d, _link(max)), _args(quest))), _asList(_depositExec(max.wallet, triple1, VOTE)));
+        Delegation memory d = _sign(
+            key2Pk, _delegation(max.dm, saulo.dm, _hash(_link(max)), _only(_qve(max.wallet, collection, CAP)), 9)
+        );
+        _redeemAs(
+            saulo.dm,
+            _asList(_context(_chain2(d, _link(max)), _args(quest))),
+            _asList(_depositExec(max.wallet, triple1, VOTE))
+        );
     }
 
     /// FINDING: with threshold 1 a stolen browser key can remove the wallet from the DM's signers.
