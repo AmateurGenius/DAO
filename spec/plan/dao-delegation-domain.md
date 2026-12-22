@@ -41,7 +41,9 @@ domains become a tree:
   `best of` (`BEST_OF_ID`). The contract does not read the predicate between Quests and the DAO.
   If the open predicate decision picks another one for the quest → Quests link, it becomes a new
   setting (`PART_OF_ID`) in a new version, which takes effect only after the Timelock's 7-day
-  delay (ADR 0110). Delegations name the proxy, so they keep working across the upgrade.
+  delay (ADR 0110). Its setup runs inside the scheduled upgrade and refuses any caller but the
+  Timelock, so nobody else picks the predicate (`contracts/SECURITY_REVIEW.md`, upgrade
+  procedure). Delegations name the proxy, so they keep working across the upgrade.
 - `DAO_ID` and `COLLECTION_ID` are in every delegation's signed terms: an upgrade that changes
   either stops the delegations that name the old id. Both are final at the mainnet deployment.
 - Tests: a delegation on the DAO votes on any quest; on Quests, same; on one quest, that quest
