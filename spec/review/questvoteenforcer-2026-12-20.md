@@ -37,7 +37,7 @@ read it (see #68).
    script and the app read it (see #68), so the deposit is counted correctly. Contract
    behavior pinned by `test_Delegate_CounterTripleDepositPassesAndKeepsTheFlag`.
 
-2. **Multi-admin schedule witnesses — CONFIRMED, Medium.**
+2. **Multi-admin schedule witnesses — CONFIRMED, Low.**
    The contract accepts any listed admin-held start/end pair: two listed admins can mix
    their witnesses and widen the window beyond either one's own schedule.
    `test_Delegate_MixedAdminWitnessesWidenTheWindow` shows a vote that reverts under one
@@ -46,7 +46,9 @@ read it (see #68).
    refused (`NotAnAdmin`). The enforcer is fixed/non-upgradeable, so the mitigation is
    app-side (ADR 0075 reschedule-redeem). Residual risk: a vote can land under a window
    wider than the quest's canonical schedule — resolution should use the canonical schedule
-   atoms, not the witness pair.
+   atoms, not the witness pair. **Why Low:** it needs two listed, trusted admins whose
+   schedule pairs disagree, and the app-side resolution can ignore the witness pair; the
+   exposure is a wider window, not a bypass of the vote or the cap.
 
 3. **Manager link with `delegate != terms.manager` or `ANY_DELEGATE` (L-1 extension) —
    CONFIRMED, Low (High only if the app can be made to sign such a link).**
@@ -86,6 +88,7 @@ read it (see #68).
 
 ## Next step
 
-F1 is closed; F3 is confirmed Medium. The remaining work is app-side and tracked in task
+F1 is closed; F3 is confirmed Low (High only if the app can be made to sign such a link).
+The remaining work is app-side and tracked in task
 #68 (resolution filters and standings) and the services step (manager-link construction).
 The 48-hour claim window closes 2026-12-22 09:50 UTC.
