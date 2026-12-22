@@ -16,7 +16,7 @@ import {SafeMock} from "../mocks/SafeMock.sol";
 ///         test, `vm.startBroadcast` only records). Runs only when `INTUITION_TESTNET_RPC` is set,
 ///         like the fork suite. Ids are the testnet values of spec ADR 0008; testnet has no DAO
 ///         triple and no `is subdomain of` atom yet (spec ADR 0134), so setUp creates both on the
-///         fork. Offsets are 3 days / 1 day, the delay 7 days.
+///         fork. Offsets are 3 days / 1 day, the delay 0 (spec ADR 0132).
 contract DeployQuestVoteEnforcerForkTest is Test {
     IMultiVault internal constant VAULT = IMultiVault(0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91);
     bytes32 internal constant COLLECTION = 0xae2a10b4b578a90f843ca9b13ec2d6ee5471e0d67d9290852717e60ecab68659;
@@ -146,11 +146,11 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         d.implementation.initialize(c, coFounder, address(d.timelock), safe, a);
     }
 
-    /// 7 days; the Safe proposes, cancels and executes; nobody but the Timelock administers it,
-    /// and the deploying key keeps no role (spec ADRs 0110, 0119).
-    function test_Deploy_TheTimelockWaitsSevenDaysAndOnlyTheSafeDrivesIt() public {
+    /// No delay at the launch (spec ADR 0132); the Safe proposes, cancels and executes; nobody but
+    /// the Timelock administers it, and the deploying key keeps no role (spec ADRs 0110, 0119).
+    function test_Deploy_TheTimelockStartsWithNoDelayAndOnlyTheSafeDrivesIt() public {
         TimelockController t = script.deploy(key, 13579, _config(), coFounder, safe, _admins()).timelock;
-        assertEq(t.getMinDelay(), 7 days);
+        assertEq(t.getMinDelay(), 0);
         assertTrue(t.hasRole(t.PROPOSER_ROLE(), safe));
         assertTrue(t.hasRole(t.CANCELLER_ROLE(), safe));
         assertTrue(t.hasRole(t.EXECUTOR_ROLE(), safe));
@@ -205,9 +205,9 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         assertEq(script.DELEGATE_CLOSES(), 1 days);
     }
 
-    /// The upgrade delay is 7 days on every chain (spec ADR 0110).
-    function test_Script_UpgradeDelayIsSevenDays() public view {
-        assertEq(script.UPGRADE_DELAY(), 7 days);
+    /// The upgrade delay is 0 at the launch on every chain; the Safe raises it later (spec ADR 0132).
+    function test_Script_UpgradeDelayStartsAtZero() public view {
+        assertEq(script.UPGRADE_DELAY(), 0);
     }
 
     /// `run` names the canonical DelegationManager, a constant of the script (spec ADR 0122).

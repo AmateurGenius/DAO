@@ -319,8 +319,9 @@ contract QuestVoteEnforcer is
     /// @param _config The settings; the DAO and the collection must be created terms on the vault,
     ///        and the DelegationManager must hold code.
     /// @param _owner The account that keeps the admin list (spec ADR 0005).
-    /// @param _timelock The only account that may upgrade: the 7-day `TimelockController` the DAO's
-    ///        Safe proposes and executes through.
+    /// @param _timelock The only account that may upgrade: the `TimelockController` the DAO's Safe
+    ///        proposes and executes through, whose delay starts at 0 until the Safe raises it to 7
+    ///        days (spec ADR 0132).
     /// @param _pauser The account that may pause and unpause: the DAO's Safe.
     /// @param _initialAdmins The quest admin wallets listed from the start, at most `MAX_INITIAL_ADMINS`.
     function initialize(

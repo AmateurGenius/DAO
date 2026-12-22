@@ -21,14 +21,14 @@ interface ISafe {
 }
 
 /// @notice Deploys `QuestVoteEnforcer` behind its proxy and its Timelock (spec ADRs 0005, 0008,
-///         0110, 0119), in three transactions: the implementation; a `TimelockController` with a
-///         7-day delay, whose only proposer, canceller and executor is the DAO's Safe and which
-///         administers itself; then the ERC-1967 proxy, whose deployment runs `initialize`, so
+///         0110, 0119), in three transactions: the implementation; a `TimelockController` whose
+///         delay starts at 0 (spec ADR 0132), whose only proposer, canceller and executor is the
+///         DAO's Safe and which administers itself; then the ERC-1967 proxy, whose deployment runs `initialize`, so
 ///         nobody can initialize it first. The Safe is also the pauser. Every key, address and term
 ///         id comes from the environment (`contracts/.env.example`); a missing variable or a failed
 ///         guard stops the script before anything is broadcast, since forge simulates every
 ///         transaction first. The six terms must already exist on the vault: no id is invented
-///         here. The offsets (spec ADR 0008), the delay (spec ADR 0110) and the DelegationManager
+///         here. The offsets (spec ADR 0008), the delay (spec ADR 0132) and the DelegationManager
 ///         (spec ADR 0122) are the same on every chain, so they are constants, not inputs.
 contract DeployQuestVoteEnforcer is Script {
     /// @notice The contracts one deployment creates.
@@ -61,8 +61,10 @@ contract DeployQuestVoteEnforcer is Script {
     uint64 public constant DELEGATE_OPENS = 3 days;
     /// @notice `DELEGATE_CLOSES` on every chain (spec ADR 0008).
     uint64 public constant DELEGATE_CLOSES = 1 days;
-    /// @notice The Timelock's delay on every chain (spec ADR 0110).
-    uint256 public constant UPGRADE_DELAY = 7 days;
+    /// @notice The Timelock's delay at the launch, on every chain: 0, so an upgrade lands as soon as
+    ///         the Safe executes it, until the Safe raises the delay to 7 days with the two
+    ///         transactions `RaiseUpgradeDelay` prints (spec ADR 0132).
+    uint256 public constant UPGRADE_DELAY = 0;
     /// @notice The Delegation Framework v1.3.0 DelegationManager, the only caller of the enforcer's
     ///         hook (spec ADR 0122), at its canonical CREATE2 address on 13579 and 1155.
     address public constant DELEGATION_MANAGER = 0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3;

@@ -31,7 +31,8 @@ interface ITimestampEnforcer {
 /// @notice Fork suite on Intuition testnet 13579: the real MultiVault 0x2Ece, the real
 ///         DelegationManager v1.3.0, HybridDeleGator voting accounts and the standard
 ///         TimestampEnforcer, every Quest delegation carrying `QuestVoteEnforcer` behind its proxy
-///         and a 7-day `TimelockController` (spec ADRs 0003, 0004, 0005, 0008, 0110). Runs only when `INTUITION_TESTNET_RPC` is set, against a local
+///         and a `TimelockController` at the 7 days the Safe raises it to (spec ADRs 0003, 0004,
+///         0005, 0008, 0110, 0132). Runs only when `INTUITION_TESTNET_RPC` is set, against a local
 ///         `anvil --fork-url https://testnet.rpc.intuition.systems/http`; skipped otherwise.
 ///         Nothing is broadcast: the state lives in Foundry's fork of the anvil node.
 contract QuestVoteEnforcerForkTest is Test {
@@ -58,7 +59,7 @@ contract QuestVoteEnforcerForkTest is Test {
     bytes32 internal constant ENDS_ON = 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6;
     string internal constant ENDS_ON_DATA = "ipfs://bafkreid6m2lliwie655g756ea67r4jmslg3wdjuvrwftvdwgjgb6y2yiny";
 
-    // The Timelock's delay on every chain (spec ADR 0110).
+    // The Timelock's delay once the Safe raised it (spec ADR 0132); the deploy script starts at 0.
     uint256 internal constant UPGRADE_DELAY = 7 days;
     // The offsets of every chain (spec ADR 0008).
     uint64 internal constant OPENS = 3 days;
@@ -141,8 +142,9 @@ contract QuestVoteEnforcerForkTest is Test {
         );
         subdomainOf = _atom(fixtures, "quest-vote-enforcer-fork-fixture: is subdomain of");
 
-        // The enforcer, as the deploy script builds it on testnet: a 7-day Timelock the Safe
-        // proposes and executes through, the Safe as pauser; account 1 is a listed admin.
+        // The enforcer as the deploy script builds it on testnet, with the Timelock at the 7 days
+        // the Safe raises it to (spec ADR 0132): the Safe proposes and executes through it and is
+        // the pauser; account 1 is a listed admin.
         coFounder = makeAddr("coFounder");
         safe = makeAddr("safe");
         admin = makeAddr("questAdmin1");
