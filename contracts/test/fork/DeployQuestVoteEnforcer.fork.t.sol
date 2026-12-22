@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {DeployQuestVoteEnforcer} from "../../script/DeployQuestVoteEnforcer.s.sol";
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
@@ -21,6 +22,8 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     bytes32 internal constant BEST_OF = 0xda00c8b305eda3350956f78c2d14b6cd7d794cadac6d2bb23d4d425abf002313;
     bytes32 internal constant STARTS_ON = 0x2cb1ffb607e726d6e4b375acc63c114b6b9f84d8eae1a2da64cfa6d5de308d5c;
     bytes32 internal constant ENDS_ON = 0xe8fc2097d0de4dbc436cd0a1a3e89e9e7da875cf9d86c99a5ced86b15f5477d6;
+    /// The canonical Delegation Framework v1.3.0 DelegationManager, the same on 13579 and 1155.
+    address internal constant MANAGER = 0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3;
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
 
@@ -87,6 +90,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: VAULT,
+            delegationManager: IDelegationManager(MANAGER),
             daoId: dao,
             collectionId: COLLECTION,
             bestOfId: BEST_OF,
@@ -111,6 +115,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         DeployQuestVoteEnforcer.Deployment memory d = script.deploy(key, 13579, _config(), coFounder, safe, _admins());
         QuestVoteEnforcer e = d.enforcer;
         assertEq(address(e.MULTI_VAULT()), address(VAULT));
+        assertEq(address(e.DELEGATION_MANAGER()), MANAGER);
         assertEq(e.DAO_ID(), dao);
         assertEq(e.COLLECTION_ID(), COLLECTION);
         assertEq(e.BEST_OF_ID(), BEST_OF);
@@ -169,6 +174,7 @@ contract DeployQuestVoteEnforcerForkTest is Test {
         vm.setEnv("QUEST_ADMIN_ADDRESSES", string.concat(vm.toString(admin1), ",", vm.toString(admin2)));
         DeployQuestVoteEnforcer.Deployment memory d = script.run();
         QuestVoteEnforcer e = d.enforcer;
+        assertEq(address(e.DELEGATION_MANAGER()), MANAGER, "run does not name the canonical DelegationManager");
         assertEq(e.DELEGATE_OPENS(), OPENS);
         assertEq(e.DELEGATE_CLOSES(), CLOSES);
         assertEq(e.DAO_ID(), dao);
@@ -195,6 +201,22 @@ contract DeployQuestVoteEnforcerForkTest is Test {
     /// The upgrade delay is 7 days on every chain (spec ADR 0110).
     function test_Script_UpgradeDelayIsSevenDays() public view {
         assertEq(script.UPGRADE_DELAY(), 7 days);
+    }
+
+    /// `run` names the canonical DelegationManager, a constant of the script (spec ADR 0122).
+    function test_Script_DelegationManagerIsTheCanonicalOne() public view {
+        assertEq(script.DELEGATION_MANAGER(), MANAGER);
+        assertGt(MANAGER.code.length, 0, "no DelegationManager on the fork");
+    }
+
+    /// A chain where the framework is missing: the enforcer would refuse every vote, so the script
+    /// stops first.
+    function test_RevertWhen_TheDelegationManagerHasNoCode() public {
+        vm.etch(MANAGER, "");
+        QuestVoteEnforcer.Config memory c = _config();
+        address[] memory a = _admins();
+        vm.expectRevert(abi.encodeWithSelector(DeployQuestVoteEnforcer.NoCodeAt.selector, MANAGER));
+        script.deploy(key, 13579, c, coFounder, safe, a);
     }
 
     function test_RevertWhen_VaultHasNoCode() public {

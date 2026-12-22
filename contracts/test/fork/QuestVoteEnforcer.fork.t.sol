@@ -16,6 +16,7 @@ import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationMa
 import {Delegation, Caveat} from "@delegation-framework/utils/Types.sol";
 import {HybridDeleGator} from "@delegation-framework/HybridDeleGator.sol";
 import {DeleGatorCore} from "@delegation-framework/DeleGatorCore.sol";
+import {DelegationManager} from "@delegation-framework/DelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../../src/interfaces/IMultiVault.sol";
@@ -150,6 +151,7 @@ contract QuestVoteEnforcerForkTest is Test {
             new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: VAULT,
+                delegationManager: MANAGER,
                 daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,
@@ -924,6 +926,32 @@ contract QuestVoteEnforcerForkTest is Test {
         bytes memory exec = _depositExec(walletA, triple1, VOTE);
         vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, impostor));
         _redeemMany(walletB, _asList(context), _asList(exec));
+    }
+
+    ////////////////////////////// The caller (ADR 0122) //////////////////////////////
+
+    /// The enforcer names the canonical v1.3.0 DelegationManager, as the deploy script does.
+    function test_Fork_TheEnforcerNamesTheCanonicalDelegationManager() public view {
+        assertEq(address(enforcer.DELEGATION_MANAGER()), address(MANAGER));
+    }
+
+    /// Only the canonical DelegationManager runs the hook (spec ADR 0122): a chain that a wallet's
+    /// voting account signed for another DelegationManager, here a fresh v1.3.0 deployment on the
+    /// fork, is refused when that manager redeems it, before any vote rule is read.
+    function test_Fork_RevertWhen_AnotherDelegationManagerRedeems() public {
+        DelegationManager other = new DelegationManager(address(this));
+        Delegation memory d = _delegation(vaA, walletB, ROOT_AUTHORITY, _only(_qve(walletA, COLLECTION, CAP)), 2);
+        (uint8 v, bytes32 r, bytes32 s_) =
+            vm.sign(pkA, MessageHashUtils.toTypedDataHash(other.getDomainHash(), other.getDelegationHash(d)));
+        d.signature = abi.encodePacked(r, s_, v);
+        _toWindow();
+        ModeCode[] memory modes = new ModeCode[](1);
+        modes[0] = ModeLib.encodeSimpleSingle();
+        bytes[] memory contexts = _asList(_context(_chain1(d), _args(quest, entry1)));
+        bytes[] memory executions = _asList(_depositExec(walletA, triple1, VOTE));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, address(other)));
+        vm.prank(walletB);
+        other.redeemDelegations(contexts, modes, executions);
     }
 
     /// Both dates come from one admin (spec ADR 0121): a second listed admin who holds the same

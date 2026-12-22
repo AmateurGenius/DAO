@@ -86,6 +86,9 @@ contract QuestVoteEnforcerTest is Test {
         // `initialize` requires the DAO and the collection to be created terms.
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        // `initialize` requires code at the DelegationManager (ADR 0122); a lone STOP answers
+        // nothing, so every read of it in this suite is mocked.
+        vm.etch(manager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = _proxy(_config(), enforcerOwner, _admins1(admin));
 
@@ -108,6 +111,7 @@ contract QuestVoteEnforcerTest is Test {
     function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: IMultiVault(address(vault)),
+            delegationManager: IDelegationManager(manager),
             daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
@@ -314,6 +318,7 @@ contract QuestVoteEnforcerTest is Test {
 
     function test_Initialize_SetsTheSettingsTheRolesAndTheAdmins() public view {
         assertEq(address(enforcer.MULTI_VAULT()), address(vault));
+        assertEq(address(enforcer.DELEGATION_MANAGER()), manager);
         assertEq(enforcer.DAO_ID(), dao);
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
@@ -333,6 +338,7 @@ contract QuestVoteEnforcerTest is Test {
     function test_Initialize_LeavesTheImplementationEmpty() public view {
         assertEq(address(uint160(uint256(vm.load(address(enforcer), ERC1967Utils.IMPLEMENTATION_SLOT)))), address(implementation));
         assertEq(address(implementation.MULTI_VAULT()), address(0));
+        assertEq(address(implementation.DELEGATION_MANAGER()), address(0));
         assertEq(implementation.DAO_ID(), bytes32(0));
         assertEq(implementation.owner(), address(0));
         assertEq(implementation.timelock(), address(0));
@@ -389,6 +395,33 @@ contract QuestVoteEnforcerTest is Test {
         QuestVoteEnforcer.Config memory c = _config();
         c.multiVault = IMultiVault(address(0));
         _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    function test_RevertWhen_InitializeDelegationManagerIsZero() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(address(0));
+        _expectDeployRevert(_initData(c, enforcerOwner, _admins1(admin)), abi.encodeWithSelector(QuestVoteEnforcer.ZeroAddress.selector));
+    }
+
+    /// A wallet or a typo as the DelegationManager is refused: only a contract can run the hook
+    /// (ADR 0122).
+    function test_RevertWhen_InitializeDelegationManagerHasNoCode() public {
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(stranger);
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.NoCodeAt.selector, stranger)
+        );
+    }
+
+    function testFuzz_RevertWhen_InitializeDelegationManagerIsAnyAccountWithoutCode(address account) public {
+        vm.assume(account != address(0) && account.code.length == 0);
+        QuestVoteEnforcer.Config memory c = _config();
+        c.delegationManager = IDelegationManager(account);
+        _expectDeployRevert(
+            _initData(c, enforcerOwner, _admins1(admin)),
+            abi.encodeWithSelector(QuestVoteEnforcer.NoCodeAt.selector, account)
+        );
     }
 
     function test_RevertWhen_InitializeDaoIsZero() public {
@@ -807,15 +840,17 @@ contract QuestVoteEnforcerTest is Test {
         _hook(_linkedTerms(LINK), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), redeemer);
     }
 
-    /// A zero link checks nothing: the manager is not called (it has no code in this suite).
+    /// A zero link checks nothing: the manager is not called.
     function test_DelegateLink_ZeroChecksNothing() public {
         _toWindow();
+        vm.expectCall(manager, abi.encodeWithSelector(IDelegationManager.disabledDelegations.selector), 0);
         _hook(_linkedTerms(bytes32(0)), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
         assertTrue(enforcer.isUsed(manager, HASH, quest));
     }
 
-    /// The link is checked on the calling manager: another manager's state does not count.
-    function test_DelegateLink_IsReadFromTheCallingManager() public {
+    /// The link is read on the DelegationManager, the only caller (ADR 0122): another manager's
+    /// state does not count.
+    function test_DelegateLink_IsReadFromTheDelegationManager() public {
         _toWindow();
         _mockLink(LINK, false);
         vm.mockCall(otherManager, abi.encodeCall(IDelegationManager.disabledDelegations, (LINK)), abi.encode(true));
@@ -1718,14 +1753,59 @@ contract QuestVoteEnforcerTest is Test {
         assertTrue(enforcer.isUsed(manager, OTHER_HASH, quest));
     }
 
-    /// Flags are namespaced by the calling manager: a caller other than the DelegationManager
-    /// writes only its own namespace.
-    function test_Delegate_FlagsAreNamespacedByManager() public {
+    ////////////////////////////// The caller (ADR 0122) //////////////////////////////
+
+    /// A vote the DelegationManager would pass is refused from any other caller, and writes no
+    /// flag anywhere.
+    function testFuzz_RevertWhen_AnyoneButTheDelegationManagerRunsTheHook(address caller) public {
+        vm.assume(caller != manager);
         _toWindow();
-        _hookAs(stranger, HASH, _terms(), _args(quest, entryA), _deposit(wallet, tripleA, STAKE), delegate);
-        assertTrue(enforcer.isUsed(stranger, HASH, quest));
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, caller));
+        _hookAs(caller, HASH, _terms(), _args(quest, entryA), exec, delegate);
+        assertFalse(enforcer.isUsed(caller, HASH, quest));
         assertFalse(enforcer.isUsed(manager, HASH, quest));
         _delegateVote();
+        assertTrue(enforcer.isUsed(manager, HASH, quest));
+    }
+
+    /// The caller is checked before anything the hook carries is read.
+    function testFuzz_RevertWhen_AnotherCallerSendsAnything(
+        bytes calldata terms,
+        bytes calldata args,
+        bytes32 mode,
+        bytes calldata exec,
+        address redeemer
+    ) public {
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, stranger));
+        vm.prank(stranger);
+        enforcer.beforeHook(terms, args, ModeCode.wrap(mode), exec, HASH, address(0), redeemer);
+    }
+
+    /// Another DelegationManager, a contract the framework could have deployed, is refused too,
+    /// and no flag is written in its name.
+    function test_RevertWhen_AnotherDelegationManagerRunsTheHook() public {
+        vm.etch(otherManager, hex"00");
+        _toWindow();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, otherManager));
+        _hookAs(otherManager, HASH, _terms(), _args(quest, entryA), exec, delegate);
+        assertFalse(enforcer.isUsed(otherManager, HASH, quest));
+    }
+
+    /// The owner's path is the DelegationManager's too: a wallet calling the hook itself is refused.
+    function test_RevertWhen_TheWalletRunsTheHookItself() public {
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, wallet));
+        _hookAs(wallet, HASH, _terms(), _ownerArgs(quest, entryA), exec, wallet);
+    }
+
+    /// The pause comes first: while paused, any caller gets `EnforcedPause` (ADR 0117).
+    function test_RevertWhen_PausedBeforeTheCallerIsChecked() public {
+        _pause();
+        bytes memory exec = _deposit(wallet, tripleA, STAKE);
+        vm.expectRevert(PausableUpgradeable.EnforcedPause.selector);
+        _hookAs(stranger, HASH, _terms(), _ownerArgs(quest, entryA), exec, wallet);
     }
 
     ////////////////////////////// Domain on the delegated path //////////////////////////////

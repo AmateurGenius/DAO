@@ -4,6 +4,7 @@ pragma solidity >=0.8.23 <0.9.0;
 import {Test} from "forge-std/Test.sol";
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {ModeLib} from "@erc7579/lib/ModeLib.sol";
+import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
@@ -231,6 +232,8 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
     uint256 internal constant END = START + 7 days;
 
     QuestVoteEnforcerHandler internal handler;
+    /// The handler runs every hook as this DelegationManager, which needs code (ADR 0122).
+    address internal manager = makeAddr("delegationManager");
 
     function setUp() public {
         MockMultiVault vault = new MockMultiVault();
@@ -245,10 +248,12 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         admins[0] = admin;
         vault.setTermCreated(dao, true);
         vault.setTermCreated(collection, true);
+        vm.etch(manager, hex"00");
         QuestVoteEnforcer enforcer = EnforcerProxy.deploy(
             new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: IMultiVault(address(vault)),
+                delegationManager: IDelegationManager(manager),
                 daoId: dao,
                 collectionId: collection,
                 bestOfId: bestOf,
@@ -275,7 +280,7 @@ contract QuestVoteEnforcerInvariantTest is StdInvariant, Test {
         handler = new QuestVoteEnforcerHandler(
             vault,
             enforcer,
-            makeAddr("delegationManager"),
+            manager,
             enforcerOwner,
             admin,
             makeAddr("ownerWallet"),

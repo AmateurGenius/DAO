@@ -25,11 +25,13 @@ import {IMultiVault} from "./interfaces/IMultiVault.sol";
 ///         inside the quest's delegation window read from admin-held schedule triples, once per
 ///         delegation or relay and quest. It runs behind an ERC-1967 proxy, the address every
 ///         delegation names: only the Timelock upgrades it, after its delay, and the pauser (the
-///         DAO's Safe) can stop every vote through it at once (spec ADR 0110).
+///         DAO's Safe) can stop every vote through it at once (spec ADR 0110). Only the
+///         DelegationManager of its settings runs its hook (spec ADR 0122).
 /// @dev Terms are signed; args are redeemer witnesses, each verified against live MultiVault state
-///      before it is trusted (spec ADR 0008). The use flag is keyed by `msg.sender` (the
-///      DelegationManager), like the framework's stateful enforcers, then by the link's delegation
-///      hash. The manager link sets no flag; every chain runs the hook of the first link the
+///      before it is trusted (spec ADR 0008). The use flag is keyed by `msg.sender`, like the
+///      framework's stateful enforcers, then by the link's delegation hash. Since spec ADR 0122
+///      `msg.sender` is always the DelegationManager; the key stays, so `isUsed` and the storage keep
+///      their shape and a version that accepts another manager needs no migration. The manager link sets no flag; every chain runs the hook of the first link the
 ///      owner's delegation manager signed with that link's hash, so a delegate and its
 ///      sub-delegates share that link's use (ADR 0004; reasoning in SECURITY_REVIEW.md). UUPS: the
 ///      settings, the roles and every flag live in the proxy's ERC-7201 namespace
@@ -92,6 +94,8 @@ contract QuestVoteEnforcer is
     /// @notice The settings `initialize` sets once, in the proxy's deployment (spec ADR 0110). Only an
     ///         upgrade through the Timelock can change them.
     /// @param multiVault The Intuition MultiVault every vote targets and every check reads.
+    /// @param delegationManager The Delegation Framework's DelegationManager, the only caller of
+    ///        `beforeHook` (spec ADR 0122): the canonical v1.3.0 one on 13579 and 1155.
     /// @param daoId The DAO level: the term id of the triple `(DAO, of, intuition.box)` (spec ADR 0112).
     /// @param collectionId The quests level: the collection atom every voted quest belongs to.
     /// @param bestOfId The `best of` predicate atom.
@@ -101,6 +105,7 @@ contract QuestVoteEnforcer is
     /// @param delegateCloses Seconds before a quest's end after which delegates may not vote.
     struct Config {
         IMultiVault multiVault;
+        IDelegationManager delegationManager;
         bytes32 daoId;
         bytes32 collectionId;
         bytes32 bestOfId;
@@ -115,8 +120,9 @@ contract QuestVoteEnforcer is
     ///         retypes or removes one, so the settings, the roles, the admins and the use flags
     ///         survive every upgrade. Slots from `STORAGE_LOCATION`: 0 `multiVault`, 1 `daoId`, 2
     ///         `collectionId`, 3 `bestOfId`, 4 `startsOnId`, 5 `endsOnId`, 6 `delegateOpens` (bytes
-    ///         0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`, 10 `used`
-    ///         (pinned by `storage-layout/QuestVoteEnforcerStorage.json` and
+    ///         0-7) and `delegateCloses` (bytes 8-15), 7 `timelock`, 8 `pauser`, 9 `admins`, 10
+    ///         `used`, 11 `delegationManager`, appended after `used` (spec ADR 0122) as every later
+    ///         member is (pinned by `storage-layout/QuestVoteEnforcerStorage.json` and
     ///         `test/QuestVoteEnforcer.layout.t.sol`, spec ADR 0118).
     /// @custom:storage-location erc7201:intuition-box.storage.QuestVoteEnforcer
     struct QuestVoteEnforcerStorage {
@@ -133,12 +139,15 @@ contract QuestVoteEnforcer is
         mapping(address account => bool listed) admins;
         mapping(address delegationManager => mapping(bytes32 delegationHash => mapping(bytes32 questId => bool used)))
             used;
+        IDelegationManager delegationManager;
     }
 
     ////////////////////////////// Custom errors //////////////////////////////
 
     /// @notice An address that must be set is the zero address.
     error ZeroAddress();
+    /// @notice The DelegationManager `initialize` was given holds no code (spec ADR 0122).
+    error NoCodeAt(address account);
     /// @notice A term id `initialize` needs is zero.
     error ZeroTermId();
     /// @notice The DAO or the collection `initialize` was given is not a created term on the MultiVault.
@@ -205,11 +214,14 @@ contract QuestVoteEnforcer is
     error NotTheTimelock(address account);
     /// @notice Only the pauser pauses and unpauses the enforcer (spec ADR 0110).
     error NotThePauser(address account);
+    /// @notice Only the DelegationManager of the settings runs `beforeHook` (spec ADR 0122).
+    error NotDelegationManager(address caller);
 
     ////////////////////////////// Events //////////////////////////////
 
     /// @notice A delegation was used on a quest by a delegated deposit: it cannot be used there again.
-    /// @param delegationManager The DelegationManager that called the hook (flag namespace).
+    /// @param delegationManager The DelegationManager that called the hook: `DELEGATION_MANAGER()`,
+    ///        the only caller (spec ADR 0122).
     /// @param delegationHash The hash of the delegation link carrying this caveat.
     /// @param questId The quest atom id.
     /// @param wallet The owner's wallet, credited with the shares.
@@ -277,6 +289,13 @@ contract QuestVoteEnforcer is
         _;
     }
 
+    /// @dev The DelegationManager of the settings only (spec ADR 0122). On the implementation, whose
+    ///      setting is zero, no caller passes.
+    modifier onlyDelegationManager() {
+        if (msg.sender != address(_getStorage().delegationManager)) revert NotDelegationManager(msg.sender);
+        _;
+    }
+
     ////////////////////////////// Constructor and initializer //////////////////////////////
 
     /// @notice Deploys an implementation that can never be initialized: only a proxy holds state.
@@ -286,7 +305,8 @@ contract QuestVoteEnforcer is
 
     /// @notice Sets the settings, the owner, the initial admins, the Timelock and the pauser, once,
     ///         inside the proxy's deployment so nobody can initialize it first (spec ADRs 0110, 0115).
-    /// @param _config The settings; the DAO and the collection must be created terms on the vault.
+    /// @param _config The settings; the DAO and the collection must be created terms on the vault,
+    ///        and the DelegationManager must hold code.
     /// @param _owner The account that keeps the admin list (spec ADR 0005).
     /// @param _timelock The only account that may upgrade: the 7-day `TimelockController` the DAO's
     ///        Safe proposes and executes through.
@@ -299,9 +319,12 @@ contract QuestVoteEnforcer is
         address _pauser,
         address[] calldata _initialAdmins
     ) external initializer {
-        if (address(_config.multiVault) == address(0) || _timelock == address(0) || _pauser == address(0)) {
-            revert ZeroAddress();
-        }
+        if (
+            address(_config.multiVault) == address(0) || address(_config.delegationManager) == address(0)
+                || _timelock == address(0) || _pauser == address(0)
+        ) revert ZeroAddress();
+        // A wallet or a typo could never run the hook, so no vote could pass (spec ADR 0122).
+        if (address(_config.delegationManager).code.length == 0) revert NoCodeAt(address(_config.delegationManager));
         if (
             _config.daoId == bytes32(0) || _config.collectionId == bytes32(0) || _config.bestOfId == bytes32(0)
                 || _config.startsOnId == bytes32(0) || _config.endsOnId == bytes32(0)
@@ -319,6 +342,7 @@ contract QuestVoteEnforcer is
 
         QuestVoteEnforcerStorage storage $ = _getStorage();
         $.multiVault = _config.multiVault;
+        $.delegationManager = _config.delegationManager;
         $.daoId = _config.daoId;
         $.collectionId = _config.collectionId;
         $.bestOfId = _config.bestOfId;
@@ -352,7 +376,8 @@ contract QuestVoteEnforcer is
     }
 
     /// @notice Whether a delegation was used on a quest by a delegated deposit. Never cleared.
-    /// @param _delegationManager The DelegationManager the redemption went through.
+    /// @param _delegationManager The DelegationManager the redemption went through: only
+    ///        `DELEGATION_MANAGER()` runs the hook (spec ADR 0122), so any other reads false.
     /// @param _delegationHash The delegation's hash.
     /// @param _questId The quest atom id.
     /// @return used_ True once used.
@@ -381,6 +406,13 @@ contract QuestVoteEnforcer is
     /// @return multiVault_ The MultiVault.
     function MULTI_VAULT() external view returns (IMultiVault multiVault_) {
         multiVault_ = _getStorage().multiVault;
+    }
+
+    /// @notice The DelegationManager, the only caller of `beforeHook` (spec ADR 0122).
+    /// @dev Named like the other settings (spec ADR 0113).
+    /// @return delegationManager_ The DelegationManager.
+    function DELEGATION_MANAGER() external view returns (IDelegationManager delegationManager_) {
+        delegationManager_ = _getStorage().delegationManager;
     }
 
     /// @notice The DAO level: the term id of the triple `(DAO, of, intuition.box)` (spec ADR 0112).
@@ -472,16 +504,18 @@ contract QuestVoteEnforcer is
     }
 
     /// @notice Checks one execution against the delegation's terms; records a delegated use. Reverts
-    ///         `EnforcedPause` while the enforcer is paused (spec ADR 0110).
-    /// @dev First, after the pause, the mode and the terms: a non-zero `delegateLink` must not be disabled on the
-    ///      calling DelegationManager (spec ADR 0039, a view call on `msg.sender`). Then the checks in
-    ///      spec ADR 0005 order: 1. single default mode, MultiVault target, vote
+    ///         `EnforcedPause` while the enforcer is paused (spec ADR 0110), and
+    ///         `NotDelegationManager` for any caller but `DELEGATION_MANAGER()` (spec ADR 0122).
+    /// @dev First the pause, then the caller, before anything the hook carries is read. Then the
+    ///      mode and the terms: a non-zero `delegateLink` must not be disabled on the
+    ///      DelegationManager (spec ADR 0039, a view call on it). Then the checks in spec ADR 0005
+    ///      order: 1. single default mode, MultiVault target, vote
     ///      selector, receiver == wallet, 1..32 terms; 5a (delegated). deposit only, cap, default
     ///      curve; 2. each term id is `(entry, best of, quest)` or its counter-triple; 3. the quest
     ///      is in the collection and the domain; 4. the owner stops here; 5b. one admin's schedule
     ///      (both witnesses name the same admin, spec ADR 0121) and the window; 5c. the delegation
     ///      is unused on the quest, then marked used. External calls are view calls to the
-    ///      MultiVault of the settings and to the caller; the one write follows them.
+    ///      MultiVault and to the DelegationManager of the settings; the one write follows them.
     ///      A manager link (spec ADR 0033) must come from the wallet's voting account. Redeemed by the
     ///      delegation manager it names, it is the owner's own vote: deposits only, no window, cap or
     ///      flag. Redeemed by anyone else, it checks as a delegated link but sets no flag: the
@@ -501,10 +535,11 @@ contract QuestVoteEnforcer is
         bytes32 _delegationHash,
         address _delegator,
         address _redeemer
-    ) public override whenNotPaused {
+    ) public override whenNotPaused onlyDelegationManager {
         _validateMode(_mode);
         Terms memory terms_ = getTermsInfo(_terms);
-        // Read on the calling manager, whose `disabledDelegations` gates every chain it redeems.
+        // Read on the DelegationManager, the only caller, whose `disabledDelegations` gates every
+        // chain it redeems.
         if (terms_.delegateLink != bytes32(0) && IDelegationManager(msg.sender).disabledDelegations(terms_.delegateLink)) {
             revert DelegateLinkDisabled(terms_.delegateLink);
         }
@@ -595,7 +630,7 @@ contract QuestVoteEnforcer is
         }
     }
 
-    /// @dev Check 5c: the delegation is unused on the quest under the calling manager, then marked
+    /// @dev Check 5c: the delegation is unused on the quest under the DelegationManager, then marked
     ///      used. A helper so `beforeHook` keeps its stack within reach of `via_ir = false`.
     function _useDelegation(bytes32 _delegationHash, bytes32 _questId) private {
         mapping(bytes32 questId => bool used) storage used_ = _getStorage().used[msg.sender][_delegationHash];

@@ -23,6 +23,11 @@
       "label": "bytes32",
       "numberOfBytes": "32"
     },
+    "t_contract(IDelegationManager)": {
+      "encoding": "inplace",
+      "label": "contract IDelegationManager",
+      "numberOfBytes": "20"
+    },
     "t_contract(IMultiVault)": {
       "encoding": "inplace",
       "label": "contract IMultiVault",
@@ -131,9 +136,15 @@
           "offset": 0,
           "slot": "10",
           "type": "t_mapping(t_address,t_mapping(t_bytes32,t_mapping(t_bytes32,t_bool)))"
+        },
+        {
+          "label": "delegationManager",
+          "offset": 0,
+          "slot": "11",
+          "type": "t_contract(IDelegationManager)"
         }
       ],
-      "numberOfBytes": "352"
+      "numberOfBytes": "384"
     },
     "t_uint64": {
       "encoding": "inplace",

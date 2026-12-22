@@ -33,8 +33,9 @@ retype or remove a member of `QuestVoteEnforcerStorage`.
 - **The namespace**: a Foundry test recomputes the ERC-7201 slot from the id and reads each
   member with `vm.load` on an initialized proxy, mappings through
   `keccak256(abi.encode(key, slot))`. It also reads the OpenZeppelin parents in their own
-  namespaces, checks that no other namespace or ERC-1967 slot falls inside the enforcer's 11
-  slots, and that the implementation holds no state.
+  namespaces, checks that no other namespace or ERC-1967 slot falls inside the enforcer's 12
+  slots (11 before ADR 0122 appended the DelegationManager), and that the implementation holds
+  no state.
 - `slither-check-upgradeability` runs on the implementation against the next version, for what it
   does see (initializers, function collisions, constants); its triage is in
   `contracts/SECURITY_REVIEW.md`.

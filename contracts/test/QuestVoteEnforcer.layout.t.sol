@@ -3,6 +3,7 @@ pragma solidity >=0.8.23 <0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
@@ -24,7 +25,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
     bytes32 internal constant PAUSABLE = 0xcd5ed15c6e187e77e9aee88184c21f4f2182ab5827cb3b7e07fbedcd63f03300;
     bytes32 internal constant INITIALIZABLE = 0xf0c57e16840df040f15088dc2f81fe391c3923bec73e23a9662efc9c229c6a00;
     /// The number of slots `QuestVoteEnforcerStorage` takes from `NAMESPACE`.
-    uint256 internal constant MEMBER_SLOTS = 11;
+    uint256 internal constant MEMBER_SLOTS = 12;
 
     uint64 internal constant OPENS = 3 days;
     uint64 internal constant CLOSES = 1 days;
@@ -36,6 +37,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
     address internal timelock = makeAddr("timelock");
     address internal pauser = makeAddr("pauser");
     address internal admin = makeAddr("questAdmin");
+    address internal delegationManager = makeAddr("delegationManager");
     bytes32 internal dao = keccak256("(DAO, of, intuition.box)");
     bytes32 internal collection = keccak256("Intuition.box Quest");
 
@@ -45,11 +47,13 @@ contract QuestVoteEnforcerLayoutTest is Test {
         vault.setTermCreated(collection, true);
         address[] memory admins = new address[](1);
         admins[0] = admin;
+        vm.etch(delegationManager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = EnforcerProxy.deploy(
             implementation,
             QuestVoteEnforcer.Config({
                 multiVault: IMultiVault(address(vault)),
+                delegationManager: IDelegationManager(delegationManager),
                 daoId: dao,
                 collectionId: collection,
                 bestOfId: keccak256("best of"),
@@ -114,6 +118,11 @@ contract QuestVoteEnforcerLayoutTest is Test {
         assertFalse(enforcer.isUsed(manager, hash, keccak256("another quest")));
     }
 
+    /// The DelegationManager setting (spec ADR 0122) is appended after `used`, at offset 11.
+    function test_Layout_DelegationManagerIsAppendedAtOffset11() public view {
+        assertEq(_at(11), _word(delegationManager), "delegationManager");
+    }
+
     /// The OpenZeppelin parents keep their state in their own namespaces.
     function test_Layout_OpenZeppelinParentsUseTheirOwnNamespaces() public {
         assertEq(vm.load(address(enforcer), OWNABLE), _word(enforcerOwner), "owner");
@@ -128,7 +137,7 @@ contract QuestVoteEnforcerLayoutTest is Test {
         assertEq(vm.load(address(enforcer), PAUSABLE), bytes32(uint256(1)), "paused");
     }
 
-    /// No other namespace, nor an ERC-1967 slot, falls inside the enforcer's 11 slots.
+    /// No other namespace, nor an ERC-1967 slot, falls inside the enforcer's `MEMBER_SLOTS` slots.
     function test_Layout_NoOtherSlotFallsInsideTheNamespace() public pure {
         bytes32[7] memory others = [
             OWNABLE,

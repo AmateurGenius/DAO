@@ -16,7 +16,8 @@ no automatic getter, so each one is written by hand, and its name is free.
 
 - Each setting keeps its getter: an `external view` function with the old name and return type
   (`IMultiVault`, `bytes32` or `uint64`), reading the namespaced storage.
-- The new setting follows the same style: `DAO_ID()` (ADR 0112).
+- The new settings follow the same style: `DAO_ID()` (ADR 0112) and `DELEGATION_MANAGER()`
+  (ADR 0122).
 - The roles read like OpenZeppelin's own getters: `timelock()`, `pauser()`, next to `owner()`,
   `pendingOwner()` and `paused()`.
 

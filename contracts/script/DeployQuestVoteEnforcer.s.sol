@@ -4,6 +4,7 @@ pragma solidity >=0.8.23 <0.9.0;
 import {Script, console2} from "forge-std/Script.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
@@ -27,8 +28,8 @@ interface ISafe {
 ///         id comes from the environment (`contracts/.env.example`); a missing variable or a failed
 ///         guard stops the script before anything is broadcast, since forge simulates every
 ///         transaction first. The five terms must already exist on the vault: no id is invented
-///         here. The offsets (spec ADR 0008) and the delay (spec ADR 0110) are the same on every
-///         chain, so they are constants, not inputs.
+///         here. The offsets (spec ADR 0008), the delay (spec ADR 0110) and the DelegationManager
+///         (spec ADR 0122) are the same on every chain, so they are constants, not inputs.
 contract DeployQuestVoteEnforcer is Script {
     /// @notice The contracts one deployment creates.
     /// @param enforcer The proxy, typed as the enforcer: the address every delegation names.
@@ -42,7 +43,8 @@ contract DeployQuestVoteEnforcer is Script {
 
     /// @notice The RPC's chain is not `EXPECTED_CHAIN_ID`.
     error WrongChain(uint256 expected, uint256 actual);
-    /// @notice `MULTIVAULT_ADDRESS`, or `SAFE_ADDRESS` on mainnet, holds no code on this chain.
+    /// @notice `MULTIVAULT_ADDRESS`, the DelegationManager, or `SAFE_ADDRESS` on mainnet, holds no
+    ///         code on this chain.
     error NoCodeAt(address account);
     /// @notice A deployment term id is not a created atom on the vault.
     error NotAnAtom(string name, bytes32 termId);
@@ -61,6 +63,9 @@ contract DeployQuestVoteEnforcer is Script {
     uint64 public constant DELEGATE_CLOSES = 1 days;
     /// @notice The Timelock's delay on every chain (spec ADR 0110).
     uint256 public constant UPGRADE_DELAY = 7 days;
+    /// @notice The Delegation Framework v1.3.0 DelegationManager, the only caller of the enforcer's
+    ///         hook (spec ADR 0122), at its canonical CREATE2 address on 13579 and 1155.
+    address public constant DELEGATION_MANAGER = 0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3;
     /// @notice Intuition mainnet, where the Safe must be a deployed Safe (spec ADR 0119).
     uint256 public constant MAINNET_CHAIN_ID = 1155;
     /// @notice The fewest signatures the mainnet Safe may need: no single wallet pauses or upgrades
@@ -75,6 +80,7 @@ contract DeployQuestVoteEnforcer is Script {
         // vm.env* reverts when a variable is unset: the loud failure security.md asks for.
         QuestVoteEnforcer.Config memory config = QuestVoteEnforcer.Config({
             multiVault: IMultiVault(vm.envAddress("MULTIVAULT_ADDRESS")),
+            delegationManager: IDelegationManager(DELEGATION_MANAGER),
             daoId: vm.envBytes32("DAO_TERM_ID"),
             collectionId: vm.envBytes32("COLLECTION_TERM_ID"),
             bestOfId: vm.envBytes32("BEST_OF_TERM_ID"),
@@ -97,7 +103,8 @@ contract DeployQuestVoteEnforcer is Script {
     ///         Timelock and the initialized proxy.
     /// @param deployerKey The deploying account's private key; the account holds no role afterwards.
     /// @param expectedChainId The chain the deployment must land on (13579 or 1155).
-    /// @param config The enforcer's settings (`run` sets the offsets to the constants).
+    /// @param config The enforcer's settings (`run` sets the offsets and the DelegationManager to the
+    ///        constants).
     /// @param owner The account that keeps the admin list (the co-founder's wallet, spec ADR 0005).
     /// @param safe The DAO's Safe: the Timelock's proposer, canceller and executor, and the pauser.
     ///        On mainnet a Safe that at least `MIN_SAFE_THRESHOLD` signers drive; on testnet, which
@@ -124,6 +131,9 @@ contract DeployQuestVoteEnforcer is Script {
         if (!vault.isTermCreated(config.daoId) || vault.getVaultType(config.daoId) != VAULT_TYPE_TRIPLE) {
             revert NotATriple("DAO_TERM_ID", config.daoId);
         }
+        // Without the framework on this chain, the enforcer would refuse every vote (spec ADR 0122).
+        address manager = address(config.delegationManager);
+        if (manager.code.length == 0) revert NoCodeAt(manager);
         // A typo, a wallet or a Safe one signer drives alone would hand the upgrades and the pause
         // to one key. Testnet has no Safe contracts (spec ADR 0110).
         if (block.chainid == MAINNET_CHAIN_ID) _checkSafe(safe);
@@ -157,6 +167,7 @@ contract DeployQuestVoteEnforcer is Script {
         console2.log("DAO id");
         console2.logBytes32(deployment.enforcer.DAO_ID());
         console2.log("MultiVault", address(vault));
+        console2.log("DelegationManager", address(deployment.enforcer.DELEGATION_MANAGER()));
         console2.log("owner", owner);
         for (uint256 i; i < admins.length; ++i) {
             console2.log("admin", admins[i]);

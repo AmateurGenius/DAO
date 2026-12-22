@@ -121,6 +121,7 @@ contract DelegationManagerForkTest is Test {
             new QuestVoteEnforcer(),
             QuestVoteEnforcer.Config({
                 multiVault: VAULT,
+                delegationManager: MANAGER,
                 daoId: dao,
                 collectionId: COLLECTION,
                 bestOfId: BEST_OF,

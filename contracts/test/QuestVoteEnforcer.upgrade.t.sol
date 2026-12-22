@@ -10,6 +10,7 @@ import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {IDelegationManager} from "@delegation-framework/interfaces/IDelegationManager.sol";
 
 import {QuestVoteEnforcer} from "../src/QuestVoteEnforcer.sol";
 import {IMultiVault} from "../src/interfaces/IMultiVault.sol";
@@ -79,6 +80,8 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         timelock = new TimelockController(DELAY, safes, safes, address(0));
         address[] memory admins = new address[](1);
         admins[0] = admin;
+        // `initialize` requires code at the DelegationManager (ADR 0122).
+        vm.etch(manager, hex"00");
         implementation = new QuestVoteEnforcer();
         enforcer = EnforcerProxy.deploy(implementation, _config(), enforcerOwner, address(timelock), safe, admins);
         v2 = new QuestVoteEnforcerV2Mock();
@@ -90,6 +93,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
     function _config() internal view returns (QuestVoteEnforcer.Config memory) {
         return QuestVoteEnforcer.Config({
             multiVault: IMultiVault(address(vault)),
+            delegationManager: IDelegationManager(manager),
             daoId: dao,
             collectionId: collection,
             bestOfId: bestOf,
@@ -307,6 +311,7 @@ contract QuestVoteEnforcerUpgradeTest is Test {
         _upgradeTo(address(v2));
 
         assertEq(address(enforcer.MULTI_VAULT()), address(vault));
+        assertEq(address(enforcer.DELEGATION_MANAGER()), manager);
         assertEq(enforcer.DAO_ID(), dao);
         assertEq(enforcer.COLLECTION_ID(), collection);
         assertEq(enforcer.BEST_OF_ID(), bestOf);
@@ -408,30 +413,34 @@ contract QuestVoteEnforcerUpgradeTest is Test {
     ////////////////////////////// A delegation naming the implementation //////////////////////////////
 
     /// The implementation holds no settings, so a delegation that names it instead of the proxy
-    /// can never vote: no MultiVault matches its zero vault.
+    /// can never vote: its DelegationManager setting is zero, and the DelegationManager is refused
+    /// as any other caller is (ADR 0122).
     function test_RevertWhen_ADelegationNamesTheImplementation() public {
-        assertEq(address(implementation.MULTI_VAULT()), address(0));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTarget.selector, address(vault)));
+        assertEq(address(implementation.DELEGATION_MANAGER()), address(0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, manager));
         _voteOn(implementation, HASH);
     }
 
-    function testFuzz_RevertWhen_ADelegationNamesTheImplementationWhateverItTargets(address target) public {
-        vm.assume(target != address(0));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.InvalidTarget.selector, target));
-        vm.prank(manager);
+    /// Whoever calls and whatever the execution targets, the zero vault included. The zero
+    /// address never sends a call, so it is left out.
+    function testFuzz_RevertWhen_ADelegationNamesTheImplementationWhoeverCalls(address caller, address target)
+        public
+    {
+        vm.assume(caller != address(0));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, caller));
+        vm.prank(caller);
         implementation.beforeHook(
             abi.encode(wallet, collection, CAP), _args(), ModeLib.encodeSimpleSingle(), _deposit(target), HASH, address(0), delegate
         );
     }
 
-    /// Even an execution aimed at the zero address, which matches the empty vault setting, stops
-    /// at the first vault read: there is no code there to answer, so the decoder reverts with no
-    /// data (`bytes("")` matches an empty revert only).
+    /// An execution aimed at the zero address, which matches the empty vault setting, is refused
+    /// on its caller before any vault read.
     function test_RevertWhen_ADelegationNamesTheImplementationAndTargetsZero() public {
         ModeCode mode = ModeLib.encodeSimpleSingle();
         bytes memory exec = _deposit(address(0));
         bytes memory args = _args();
-        vm.expectRevert(bytes(""));
+        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotDelegationManager.selector, manager));
         vm.prank(manager);
         implementation.beforeHook(abi.encode(wallet, collection, CAP), args, mode, exec, HASH, address(0), delegate);
     }
