@@ -1,24 +1,24 @@
 # Proposal: the predicate between domain levels
 
-**Status:** proposal, 2026-12-20; updated 2026-12-21 after the team's decision. The
-quest↔Quests and entry↔quest links are decided as `best of`; the Quests→DAO link is still
-open. Related: issue #73, `spec/plan/dao-delegation-domain.md`, ADR 0031.
+**Status:** proposal, 2026-12-20; updated 2026-12-22 with the team's final ontology. The
+quest↔Quests and entry↔quest links are `best of`; the domain links are `is domain of` and
+`is subdomain of`. Related: issue #73, `spec/plan/dao-delegation-domain.md`, ADR 0031.
 
 ## The question
 
 The DAO delegation plan makes the domains a fixed tree:
 
 ```
-(DAO, of, intuition.box)        depth 0
-└── Quests                      depth 1
-    └── Quest #1                depth 2
+(DAO of Intuition Box)          root
+└── Quests                      (Quests, is domain of, DAO of Intuition Box)
+    └── Quest #1                (Quest 1, is subdomain of, (Quests, is domain of, DAO of Intuition Box))
         └── entries             (entry, best of, Quest #1)
 ```
 
-The predicate that links Quests to the DAO is open. The enforcer does not read that link
-today, so the choice is a graph/backfill decision, not a new enforcer immutable; the only
-contract-side change is pinning `DAO_ID`. It still affects how the graph is read, how a
-future enforcer check would work, and how future values and budget lines are scoped.
+The final ontology is settled (2026-12-22). The enforcer does not read these graph edges
+today, so the change is graph/backfill plus pinning `DAO_ID`; no new enforcer immutable is
+needed. The choice still affects how the graph is read, how a future enforcer check would
+work, and how future values and budget lines are scoped.
 
 The options seen so far are:
 
@@ -32,6 +32,22 @@ The team decided to keep `best of` for the quest↔Quests link and the entry↔q
 That settles the two lower levels and needs no new triples for existing quests. The
 Quests→DAO link is still open and is not read by the contract today; the recommendation
 below proposes a predicate for it, with the options argued above.
+
+## Final ontology (2026-12-22)
+
+The team settled the ontology in a call on 2026-12-22:
+
+1. **Root:** `DAO of Intuition Box`. Anyone can create `DAO of X` on the same model.
+2. **Domains:** `(Quests, is domain of, DAO of Intuition Box)`. Budget and the other
+   domains follow the same pattern.
+3. **Subdomains:** `(Quest 1, is subdomain of, (Quests, is domain of, DAO of Intuition
+   Box))`. The object is the whole domain triple, which ties the quest to its domain in
+   this DAO.
+4. **Delegation scope:** on a domain, a delegation covers all its quests; on a subdomain, a
+   single quest.
+
+Per-quest rulesets (number of winners, duration) are a likely next step. No `is ruleset of`
+design is needed now; note the direction only.
 
 ## Option A: `best of` everywhere
 
@@ -103,47 +119,39 @@ proxy upgrade does not solve semantic continuity: it keeps the address, not the 
 - The cost is new triples and a new immutable, plus a migration/backfill plan. That is
   smaller than the long-term cost of a hierarchy encoded as a contest.
 
-## What B does not decide
+## What Option B left open (settled 2026-12-22)
 
-- Whether the first deployment allows a single parent only. Recommendation: yes, a fixed
-  single-parent tree; multi-parent domains later, with an explicit traversal rule.
-- How existing `(quest, best of, Quests)` links are backfilled. Recommendation: add
-  `is part of` triples for every quest, keep the old link for provenance, and test that the
-  old link alone does not grant scope.
-- Whether the DAO level is `(DAO, of, intuition.box)` or a separate `DAO` atom. The plan
-  already fixes the former; this proposal does not change it.
+Option B was the fallback while the team decided. The 2026-12-22 call settled its open
+points:
 
-## Recommendation (updated 2026-12-21)
+- The DAO level is `DAO of Intuition Box`, with the Quests domain triple as its child.
+- Each quest links to the whole domain triple with `is subdomain of`; the old `best of`
+  link stays as provenance and does not grant scope.
+- Backfill adds the domain/subdomain triples; the remaining question is how many quests and
+  delegations need re-signing.
 
-The team's 2026-12-21 decision settles the two lower levels as `best of`
-(`(quest, best of, Quests)`, `(entry, best of, quest)`), so no new triples are needed there.
+## Recommendation (final, 2026-12-22)
 
-The Quests→DAO link is still open. It is not read by the enforcer today, so it is not
-blocking, but it should be fixed before the link is used for scope. Recommendation:
-**`is domain of`** — `(Quests, is domain of, DAO)`.
+Record the final ontology and implement it as graph data:
 
-Why `is domain of` over the alternatives:
+- `(Quests, is domain of, DAO of Intuition Box)` for the collection.
+- `(Quest, is subdomain of, (Quests, is domain of, DAO of Intuition Box))` for each quest.
+- Keep `(quest, best of, Quests)` and `(entry, best of, quest)` for the lower levels; they
+  do not grant domain scope.
 
-- It names the concept the feature already uses: a delegation is scoped to a *domain*.
-- It reads correctly in the containment direction, unlike `best of` (a contest).
-- It stays distinct from the generic `is part of`, leaving `is part of` free for later
-  values and budget lines that are parts of a quest or domain.
-- `is area of` is vaguer; `is governed by` asserts an authority relation the graph does not
-  make. `is part of` is the safe fallback if the team prefers one generic containment
-  predicate everywhere (see Option B).
+No new enforcer immutable (`DOMAIN_OF_ID` or `PART_OF_ID`) is needed: the enforcer does not
+read these edges today. The only contract-side change is pinning `DAO_ID`. Write a short ADR
+that supersedes ADR 0031 in part, update `spec/plan/dao-delegation-domain.md` and `inDomain`,
+backfill the domain/subdomain triples, and fold `DAO_ID` into the deferred enforcer
+redeploy/delegation-account rework. Tests: a delegation on a domain votes on every quest
+under it; on a subdomain, only that quest; a user-created edge outside the fixed tree does
+not widen scope; and a delegation signed before the change is re-checked under the new
+semantics.
 
-Whichever name is chosen, no new enforcer immutable (`DOMAIN_OF_ID` or `PART_OF_ID`) is
-needed: the contract does not read the Quests→DAO edge today. The only contract-side change
-is pinning `DAO_ID`. Add the predicate as a graph triple, write a short ADR that supersedes
-ADR 0031 in part, update `spec/plan/dao-delegation-domain.md` and `inDomain`, backfill the
-Quests→DAO triple, and fold `DAO_ID` into the deferred enforcer redeploy/delegation-account
-rework. Tests: a delegation on the DAO votes on every quest; on a domain, every quest under
-it; on one quest, only that quest; a user-created edge outside the fixed tree does not widen
-scope; and a delegation signed before the change is re-checked under the new semantics.
+## Resolved / still open
 
-## Open questions
+Resolved by the 2026-12-22 call: the root, domain and subdomain predicates; the DAO level is
+`DAO of Intuition Box`; the team approved the ontology.
 
-1. Single-parent tree or explicit multi-parent DAG for the first deployment?
-2. How many quests and delegations need backfill or re-signing?
-3. Does the DAO level remain `(DAO, of, intuition.box)`, or does it become a separate atom?
-4. Who approves the predicate before mainnet: the DAO team, the lead, or a vote?
+Still open: how many quests and delegations need backfill or re-signing, and the per-quest
+ruleset model (noted above, not designed here).
