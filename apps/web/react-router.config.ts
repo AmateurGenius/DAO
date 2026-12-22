@@ -3,6 +3,14 @@ import type { Config } from "@react-router/dev/config";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+// The pre-rendered docs bake in the WalletConnect project id, so a build
+// without it would silently drop WalletConnect from `/docs`.
+if (!process.env.WALLETCONNECT_PROJECT_ID) {
+  console.warn(
+    "WALLETCONNECT_PROJECT_ID is not set: /docs visitors will not be offered WalletConnect",
+  );
+}
+
 /**
  * The documentation's pages as their `/docs` URLs: every MDX file under
  * `content/docs`, an `index.mdx` standing for its directory. The list is read
