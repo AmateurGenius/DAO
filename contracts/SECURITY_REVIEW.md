@@ -3044,3 +3044,28 @@ deploy path.
 security.md asks for a verification on "the Blockscout explorer", confirmed by polling its API:
 on 1155 the explorer is Caldera's, with the Etherscan-compatible API above. No `contract-reviewer`
 pass covers this section's commits; they change no source, script or deploy path.
+
+## The decisions of 2026-12-23, and the app's side merged into the branch
+
+The lead developer settled the points the sections above left open, and the branch took in
+`feat/dao-domain-core` (merge `d818d092`). No file of `contracts/src`, `contracts/script` or
+`contracts/test` changed.
+
+| Point | Where it stands |
+| --- | --- |
+| C-2 (Low) | Accepted: `RaiseUpgradeDelay` stays as it is (spec ADR 0146). Weighed again before the Safe raises the delay, when the enforcer will have users |
+| C-3 (Info) | Open; it fails closed. Issue #101 lists it |
+| B-6 (Info) | Closed by the lead developer: the edits of accepted ADRs 0131, 0134, 0135, 0138 and 0139 stay as they are. What matters is that an ADR keeps its number, so that no contributor's branch needs a rebase |
+| L-3 (Low) | Answered by spec ADR 0142, now accepted: the Safe, the only admin, keeps one schedule per quest. The contract is unchanged and the proof stays skipped |
+| F-3 (Info) | Fixed. `setup-mainnet.ts` no longer deploys the enforcer (`4631cc37`, from the merged branch), and `packages/core/src/delegation/delegation.fork.test.ts` is removed with its mentions in the developer docs, as pull request #84 does (`368171e6`). Its seven tests ran against an enforcer deployed with the old constructor; the newer fork suites check the same rules: the window, the cap, expiry, relays, revocations, own votes and the browser key |
+| Proposals on #100 | F-5, U-5 and Offsets land after the deployment if they hold up, compared with any other proposal for the same finding (issue #101) |
+
+The merge brings 24 commits of `packages/core`, `apps/web` and `spec/`. Its one conflict, the ADR
+index in `spec/README.md`, keeps both sides' rows. The runbook (`spec/plan/dao-delegation-domain.md`,
+Mainnet launch) now runs every step from one checkout of `feat/enforcer-v2`.
+
+Checks on the merged branch, 2026-12-23 (Node 26.7.0, Foundry 1.7.1): `bun run lint`,
+`typecheck`, `format:check` and `build` pass; `bun run test` passes 1,093 tests of
+`packages/core` with 67 skipped (the fork suites, without an RPC) and 331 of `apps/web`;
+`forge test` passes 297 with 6 skipped. No `contract-reviewer` pass covers this section's commits;
+they change no source, script or test of `contracts/`.
