@@ -1,16 +1,17 @@
-# 0108 — Put QuestVoteEnforcer behind a proxy
+# The enforcer behind a proxy — review and proposal
 
-**Status:** proposed, 2026-12-20 — final draft for team decision, not an accepted ADR.
+**Status:** review/proposal, 2026-12-20; **superseded** by ADR 0110 in reference PR #100.
+The accepted direction is option C with guards: a UUPS proxy behind a TimelockController, the
+DAO Safe as proposer/canceller/executor and pauser. ADR 0132 makes the delay start at 0 and
+the Safe raise it to 7 days in production; ADR 0131 starts the Safe at 1-of-3. This note is
+kept as the rationale and test template, not as an ADR.
+
 It reviews PR #60, recommends a path, and ships reference tests for the acceptance criteria
 (`contracts/test/UpgradeReference.t.sol`, `contracts/test/mocks/ReferenceEnforcer.sol`).
-The final decision needs the DAO team, the Safe signers and the mainnet go/no-go.
-
-**Supersedes (proposed):** ADR 0005's "not upgradeable" for the enforcer, if accepted.
-ADR 0005 stays in the record until this ADR is accepted.
 
 **Details:** `spec/brainstorm/enforcer-behind-a-proxy.md` (PR #60),
 `contracts/src/QuestVoteEnforcer.sol`, `contracts/SECURITY_REVIEW.md` (Upgradeability),
-ADRs 0005 and 0036.
+ADRs 0005, 0036, 0110, 0131 and 0132.
 
 ## Context
 
@@ -50,12 +51,15 @@ The choice depends on what changes are expected before mainnet. Decision rule, f
 - Until that answer exists, ship fixed (option A) for the first deploy: a one-time re-sign is
   cheaper than an undecided upgrade trust.
 
-The reference tests in this PR implement the Tests section below against a minimal
-upgradeable stand-in: an independent V2 implementation with an identical pinned layout, a
-timelock-only `_authorizeUpgrade`, `_disableInitializers` on both implementations, and raw
-slot reads proving `_used` and the config survive an upgrade. They pass on this branch
-(`forge test --match-path test/UpgradeReference.t.sol`, 5/5). Whichever option is accepted,
-the real implementation must pass the same five tests before the upgrade path is used.
+The reference tests in this PR cover **4 of the 6** bullets of the Tests section below against
+a minimal upgradeable stand-in: an independent V2 implementation with an identical pinned
+layout, a timelock-only `_authorizeUpgrade`, `_disableInitializers` on both implementations,
+and raw slot reads proving `_used` and the config survive an upgrade. They pass on this branch
+(`forge test --match-path test/UpgradeReference.t.sol`, 5/5). Bullets 1 (a pre-upgrade
+delegation still votes) and 6 (semantic diff of old delegations, links, relays, expirations,
+caps and domains) need the real implementation; the mock has none of that logic. The real
+implementation must pass the same checks, with slot constants or a `forge inspect` snapshot
+taken from its own storage layout (the mock's slots are not `QuestVoteEnforcer`'s OZ layout).
 
 ## What C requires
 
@@ -111,18 +115,26 @@ the real implementation must pass the same five tests before the upgrade path is
 
 ## Tests
 
-Reference tests for these bullets ship with this ADR (`test/UpgradeReference.t.sol`, 5/5 on
-this branch); the real implementation must pass the same set.
+Reference tests for these bullets ship with this note (`test/UpgradeReference.t.sol`, 5/5 on
+this branch). Coverage is **4 of 6**: bullets 1 and 6 need the real implementation.
 
-- Upgrade from a proxy with a delegation signed before the upgrade; the delegation still
-  votes under the new semantics, or reverts with a clear reason.
-- `_used` survives the upgrade; a quest already used stays used.
-- An upgrade from anyone but the Timelock reverts.
-- `initialize` cannot run twice, on the proxy or the implementation.
-- Storage layout is compatible between versions; a layout change fails CI.
-- Semantic diff: old delegations, manager links, relays, expirations, caps and domains are
-  re-checked under the new implementation; any new success for an old delegation is a
-  semantic expansion and needs decision impact analysis.
+- **Not covered by the mock — needs the real implementation:** upgrade from a proxy with a
+  delegation signed before the upgrade; the delegation still votes under the new semantics,
+  or reverts with a clear reason.
+- **Covered:** `_used` survives the upgrade; a quest already used stays used
+  (`test_UsedFlag_SurvivesTheUpgrade`).
+- **Covered:** an upgrade from anyone but the Timelock reverts
+  (`test_Upgrade_OnlyByTheTimelock`).
+- **Covered:** `initialize` cannot run twice, on the proxy or the implementation
+  (`test_RevertWhen_InitializeRunsTwiceOnTheProxy`, `test_RevertWhen_InitializeOnTheImplementation`).
+- **Covered for the mock:** storage layout is compatible between versions; a layout change
+  fails the pinned slot reads (`test_StorageLayout_SlotsPinnedAcrossVersions`). For the real
+  contract this needs its own slot constants or a `forge inspect` snapshot; the mock's slots
+  are not `QuestVoteEnforcer`'s OZ layout.
+- **Not covered by the mock — needs the real implementation:** semantic diff of old
+  delegations, manager links, relays, expirations, caps and domains re-checked under the new
+  implementation; any new success for an old delegation is a semantic expansion and needs
+  decision impact analysis.
 
 ## Open questions (before acceptance)
 

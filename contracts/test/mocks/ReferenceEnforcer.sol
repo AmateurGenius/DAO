@@ -5,7 +5,7 @@ import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeab
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
 /// @title ReferenceEnforcerV1
-/// @notice A minimal upgradeable stand-in for `QuestVoteEnforcer` for the ADR 0108 reference
+/// @notice A minimal upgradeable stand-in for `QuestVoteEnforcer` for the proxy review reference
 ///         tests (`test/UpgradeReference.t.sol`). Not a production contract: it carries only the
 ///         pieces the ADR's test list needs — a timelock-only upgrade right, the `_used` flag,
 ///         and the initializer guards. Slot positions are part of the contract: the layout test
@@ -42,7 +42,7 @@ contract ReferenceEnforcerV1 is UUPSUpgradeable, Initializable {
         return used[manager][delegationHash][questId];
     }
 
-    /// @dev ADR 0108 requirement 1: only the Timelock upgrades. Any other caller — the Safe
+    /// @dev Review note requirement 1: only the Timelock upgrades. Any other caller — the Safe
     ///      directly, the owner, anyone — reverts, so the delay is not theater.
     function _authorizeUpgrade(address) internal override {
         if (msg.sender != timelock) revert NotTimelock(msg.sender);
@@ -58,7 +58,7 @@ contract ReferenceEnforcerV2 is UUPSUpgradeable, Initializable {
     error NotTimelock(address caller);
     error AlreadyUsed(address manager, bytes32 delegationHash, bytes32 questId);
 
-    // Layout pinned by ADR 0108: identical to V1, slots 0 and 1.
+    // Layout pinned by the review note's reference mock: identical to V1, slots 0 and 1.
     address public timelock;
     mapping(address => mapping(bytes32 => mapping(bytes32 => bool))) public used;
 

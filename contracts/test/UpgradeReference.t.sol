@@ -7,11 +7,12 @@ import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.s
 
 import {ReferenceEnforcerV1, ReferenceEnforcerV2} from "./mocks/ReferenceEnforcer.sol";
 
-/// @notice Reference tests for ADR 0108 (the enforcer behind a proxy), one test per bullet of
-///         the ADR's Tests section, run against a minimal upgradeable stand-in
-///         (`test/mocks/ReferenceEnforcer.sol`). They are the template the real implementation
-///         must pass when option C is accepted; option B reuses the storage and initializer
-///         tests as-is.
+/// @notice Reference tests for the proxy review note (`spec/brainstorm/enforcer-proxy-review-2026-12-20.md`),
+///         covering 4 of the 6 bullets of its Tests section against a minimal upgradeable stand-in
+///         (`test/mocks/ReferenceEnforcer.sol`). Bullets 1 (a pre-upgrade delegation still votes)
+///         and 6 (semantic diff) need the real implementation. The real contract's layout test
+///         needs its own slot constants or a `forge inspect` snapshot (the mock's slots are not
+///         `QuestVoteEnforcer`'s OZ layout).
 contract UpgradeReferenceTest is Test {
     ReferenceEnforcerV1 internal v1;
     ReferenceEnforcerV2 internal v2;
