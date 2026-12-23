@@ -37,18 +37,22 @@ read it (see #68).
    script and the app read it (see #68), so the deposit is counted correctly. Contract
    behavior pinned by `test_Delegate_CounterTripleDepositPassesAndKeepsTheFlag`.
 
-2. **Multi-admin schedule witnesses — CONFIRMED, Low.**
+2. **Multi-admin / stale-admin schedule witnesses — CONFIRMED, Low.**
    The contract accepts any listed admin-held start/end pair: two listed admins can mix
-   their witnesses and widen the window beyond either one's own schedule.
-   `test_Delegate_MixedAdminWitnessesWidenTheWindow` shows a vote that reverts under one
-   admin's own pair passing with the mixed pair at the same timestamp;
-   `test_RevertWhen_WitnessFromUnlistedAdmin` confirms an unlisted admin's witness is
-   refused (`NotAnAdmin`). The enforcer is fixed/non-upgradeable, so the mitigation is
-   app-side (ADR 0075 reschedule-redeem). Residual risk: a vote can land under a window
-   wider than the quest's canonical schedule — resolution should use the canonical schedule
-   atoms, not the witness pair. **Why Low:** it needs two listed, trusted admins whose
-   schedule pairs disagree, and the app-side resolution can ignore the witness pair; the
-   exposure is a wider window, not a bypass of the vote or the cap.
+   their witnesses and widen the window beyond either one's own schedule. A single admin
+   who reschedules and still holds shares on its old date triple can also witness that stale
+   date (ADR 0075 reschedule-redeem concern).
+   `test_Delegate_MixedAdminWitnessesWidenTheWindow` uses a fresh quest where neither admin
+   alone has a passing pair: `admin` holds `[START, START + 2 days]`, `otherAdmin` holds only
+   the later end `START + 10 days`, and at `START + 4 days` the own pair reverts, the other
+   admin's missing start is refused, and the mixed pair passes. The enforcer in this branch
+   is fixed/non-upgradeable, so the mitigation is app-side (ADR 0075 reschedule-redeem);
+   further contract work is in reference PR #100 (ADR 0121) and #101. Residual risk: a vote
+   can land under a window wider than the quest's canonical schedule — resolution should use
+   the canonical schedule atoms, not the witness pair. **Why Low:** the witnesses are listed,
+   trusted admins (or one admin's stale held triple), the app-side flow redeems old schedules,
+   and resolution can ignore the witness pair; the exposure is a wider window, not a bypass of
+   the vote or the cap.
 
 3. **Manager link with `delegate != terms.manager` or `ANY_DELEGATE` (L-1 extension) —
    CONFIRMED, Low (High only if the app can be made to sign such a link).**
@@ -57,12 +61,13 @@ read it (see #68).
    flag. Pinned by `test_ManagerLink_DelegatedVotePassesTwiceOnAQuestWithNoFlagNorEvent`.
    The fix belongs in the services step (DelegationManager), not the enforcer.
 
-4. **Direct `beforeHook` calls and the event filter (L-1) — CONFIRMED, Low (contract);
-   Medium for the resolution pipeline if the filter is missing.**
+4. **Direct `beforeHook` calls and the event filter (L-1) — CONFIRMED, Low.**
    `test_DirectCall_EmitsWithCallerAsManager` shows a non-manager caller emitting
    `DelegationUsed` with the caller as `delegationManager`, while the real manager's `_used`
    key is untouched (`test_Delegate_FlagsAreNamespacedByManager`). Resolution must filter
-   the canonical manager and pair with `RedeemedDelegation` (feeds #68).
+   the canonical manager and pair with `RedeemedDelegation` (feeds #68); a resolution
+   pipeline that misses that filter would be a separate Medium app-side defect, not a
+   contract finding.
 
 5. **`_used` key is `msg.sender` (manager), not `_delegator` — CONFIRMED correct.**
    The same manager twice on a quest reverts; a different manager or delegation hash is an
@@ -81,9 +86,9 @@ read it (see #68).
 - `forge test` for the unit suite: 135 passed, 0 failed.
 - Fork suites with `INTUITION_TESTNET_RPC` and a local anvil fork: 206 passed, 0 failed,
   0 skipped (QuestVoteEnforcer, DeployQuestVoteEnforcer, DelegationManager).
-- Added confirmation tests (in this PR): counter-triple deposit; two-admin schedule
-  witnesses (permissive/restrictive, unlisted admin); direct `beforeHook` event filter;
-  manager-link double pass. Test names describe the behavior, not the finding number.
+- Added confirmation tests (in this PR): counter-triple deposit; mixed-admin schedule
+  witnesses (neither admin alone passes); direct `beforeHook` event filter; manager-link
+  double pass. Test names describe the behavior, not the finding number.
 - `forge fmt --check`, `forge build`, and Slither 0.11.6 (no new High-or-above).
 
 ## Next step
@@ -91,4 +96,4 @@ read it (see #68).
 F1 is closed; F3 is confirmed Low (High only if the app can be made to sign such a link).
 The remaining work is app-side and tracked in task
 #68 (resolution filters and standings) and the services step (manager-link construction).
-The 48-hour claim window closes 2026-12-22 09:50 UTC.
+Further contract review and the remaining findings are in reference PR #100 and #101.

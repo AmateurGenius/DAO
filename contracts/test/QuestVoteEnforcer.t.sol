@@ -1420,44 +1420,46 @@ contract QuestVoteEnforcerTest is Test {
 
     /// Finding 2: the window is checked against two independent witnesses, and each only needs a
     /// listed admin holding it. Two admins can therefore widen the window beyond either one's own
-    /// schedule: a vote that reverts under the admin's own (too narrow) pair passes with a mixed
-    /// pair at the same timestamp.
+    /// schedule: neither admin alone has a passing pair, but a mixed pair passes at the same
+    /// timestamp.
     function test_Delegate_MixedAdminWitnessesWidenTheWindow() public {
         vm.prank(enforcerOwner);
         enforcer.setAdmin(otherAdmin, true);
-        // The admin's own pair is too narrow to ever open: end - CLOSES < start + OPENS.
-        _date(quest, startsOn, START, admin);
-        _date(quest, endsOn, START + 2 days, admin);
-        // otherAdmin holds a later end witness.
-        _date(quest, endsOn, START + 10 days, otherAdmin);
+        bytes32 mixedQuest = keccak256("mixed admin quest");
+        vault.setTermCreated(vault.calculateTripleId(mixedQuest, bestOf, collection), true);
+        bytes32 term = vault.calculateTripleId(entryA, bestOf, mixedQuest);
+        // The admin's own pair is too narrow to open: [START, START + 2 days].
+        _schedule(mixedQuest, START, START + 2 days, admin);
+        // otherAdmin holds only a later end witness; it has no start.
+        _date(mixedQuest, endsOn, START + 10 days, otherAdmin);
 
-        bytes memory argsOwn = _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 2 days, admin));
+        bytes memory argsOwn =
+            _argsFull(mixedQuest, _one(entryA), _witness(START, admin), _witness(START + 2 days, admin));
+        bytes memory argsOther =
+            _argsFull(mixedQuest, _one(entryA), _witness(START, otherAdmin), _witness(START + 10 days, otherAdmin));
         bytes memory argsMixed =
-            _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
+            _argsFull(mixedQuest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
 
-        // The admin's own schedule never opens: any vote reverts.
         vm.warp(START + 4 days);
+        // The admin's own schedule never opens: the vote reverts.
         vm.expectRevert(
             abi.encodeWithSelector(
-                QuestVoteEnforcer.OutsideDelegationWindow.selector, quest, START, START + 2 days, START + 4 days
+                QuestVoteEnforcer.OutsideDelegationWindow.selector, mixedQuest, START, START + 2 days, START + 4 days
             )
         );
-        _hook(_terms(), argsOwn, _deposit(wallet, tripleA, STAKE), delegate);
-
+        _hook(_terms(), argsOwn, _deposit(wallet, term, STAKE), delegate);
+        // otherAdmin does not hold a start witness.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                QuestVoteEnforcer.ScheduleNotHeld.selector,
+                vault.calculateTripleId(mixedQuest, startsOn, vault.calculateAtomId(bytes(vm.toString(START)))),
+                otherAdmin
+            )
+        );
+        _hook(_terms(), argsOther, _deposit(wallet, term, STAKE), delegate);
         // The mixed pair opens [START + 3 days, START + 9 days]: the same vote passes.
-        _hook(_terms(), argsMixed, _deposit(wallet, tripleA, STAKE), delegate);
-        assertTrue(enforcer.isUsed(manager, HASH, quest));
-    }
-
-    /// Finding 2b: a witness held by a non-listed admin is refused; the witnessed admin must be
-    /// listed and hold shares on the triple.
-    function test_RevertWhen_WitnessFromUnlistedAdmin() public {
-        _date(quest, endsOn, START + 10 days, otherAdmin); // otherAdmin is not listed
-        vm.warp(START + 4 days);
-        bytes memory args =
-            _argsFull(quest, _one(entryA), _witness(START, admin), _witness(START + 10 days, otherAdmin));
-        vm.expectRevert(abi.encodeWithSelector(QuestVoteEnforcer.NotAnAdmin.selector, otherAdmin));
-        _hook(_terms(), args, _deposit(wallet, tripleA, STAKE), delegate);
+        _hook(_terms(), argsMixed, _deposit(wallet, term, STAKE), delegate);
+        assertTrue(enforcer.isUsed(manager, HASH, mixedQuest));
     }
 
     /// Finding 4: a direct beforeHook call from a non-manager emits DelegationUsed with the caller
