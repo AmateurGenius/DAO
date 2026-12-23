@@ -520,7 +520,7 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
     );
   });
 
-  it("shows no end date by default, an end date before it passes, and Ended after it", () => {
+  it("shows no end date by default, an end date before it passes, and Ended after it with Renew", () => {
     const now = Math.floor(Date.now() / 1000);
     const future = BigInt(now + 3_600);
     const past = BigInt(now - 3_600);
@@ -568,11 +568,14 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
     expect(screen.queryByText(/Ended on/)).toBeNull();
 
     view.rerender(viewFor(withExpiry("c", past)));
-    expect(screen.getByLabelText("Ends")).toHaveProperty(
-      "value",
-      expiryDateOf(past),
-    );
+    expect(screen.queryByLabelText("Ends")).toBeNull();
     expect(screen.getByText(/Ended on/)).toBeTruthy();
+    const futureDay = expiryDateOf(future);
+    fireEvent.change(screen.getByLabelText("Renew until"), {
+      target: { value: futureDay },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    expect(screen.getByLabelText("Ends")).toHaveProperty("value", futureDay);
   });
 
   it("passes a chosen end date to saving, and refuses one already passed", async () => {
@@ -611,7 +614,7 @@ describe("MyDelegates: the editor’s rows (PR #21 review, finding 10)", () => {
       target: { value: pastDay },
     });
     expect(
-      await screen.findByText("Choose an end date in the future."),
+      await screen.findByText(/Choose an end date in the future for/i),
     ).toBeTruthy();
   });
 });

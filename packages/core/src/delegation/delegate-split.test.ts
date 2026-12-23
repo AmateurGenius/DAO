@@ -525,6 +525,37 @@ describe('planDelegateChanges: what saving the delegates signs and revokes (spec
           },
         ],
       }),
-    ).toEqual({ kind: "invalid", reason: "Choose an end date in the future." });
+    ).toEqual({
+      kind: "invalid",
+      reason: `Choose an end date in the future for ${ZET}.`,
+    });
+  });
+
+  it("does not revoke an ended delegation when it is left out or renewed", () => {
+    const now = 1_800_000_000n;
+    const ended = current("a", ZET, total, COLLECTION, now - 1n);
+    expect(
+      planDelegateChanges({ total: 0n, now, current: [ended], rows: [] }),
+    ).toEqual({ kind: "ok", revoke: [], sign: [] });
+    const expiresAt = now + 3_600n;
+    expect(
+      planDelegateChanges({
+        total,
+        now,
+        current: [ended],
+        rows: [
+          {
+            delegate: ZET,
+            percent: 100,
+            domainId: COLLECTION,
+            expiresAt,
+          },
+        ],
+      }),
+    ).toEqual({
+      kind: "ok",
+      revoke: [],
+      sign: [{ delegate: ZET, domainId: COLLECTION, cap: total, expiresAt }],
+    });
   });
 });

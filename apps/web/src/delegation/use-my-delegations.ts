@@ -17,6 +17,7 @@ import {
   buildRelay,
   delegationTerms,
   expiryOf,
+  isExpired,
 } from "@intuition-box/core/delegation/delegations";
 import {
   keyAccount,
@@ -282,11 +283,14 @@ export function useMyDelegations() {
       ]);
       const voices = carried.kind === "found" ? carried.voices : [];
       const delegations = await readGiven(reads.ctx, wallet, mine);
+      const now = BigInt(Math.floor(Date.now() / 1000));
       return {
         kind: "found",
         wallet,
         delegations,
-        totalPerQuest: delegations.reduce((sum, d) => sum + d.cap, 0n),
+        totalPerQuest: delegations
+          .filter((d) => !isExpired(d.expiresAt, now))
+          .reduce((sum, d) => sum + d.cap, 0n),
         relays: liveRelaysThroughManager(mine, wallet, reads.ctx.config),
         voices,
       };

@@ -105,16 +105,20 @@ const fmtAmount = (wei: bigint) =>
     .toFixed(4)
     .replace(/\.?0+$/, "");
 
-/** The editor's starting point: the live delegations, their caps as shares of their sum. */
-function fromLive(delegations: GivenDelegation[]): {
+/** The editor's starting point: the active live delegations, their caps as shares of their sum. */
+function fromLive(
+  delegations: GivenDelegation[],
+  now: bigint,
+): {
   total: string;
   rows: EditRow[];
 } {
-  const total = delegations.reduce((sum, d) => sum + d.cap, 0n);
-  const shares = sharesOfCaps(delegations.map((d) => d.cap));
+  const active = delegations.filter((d) => !isExpired(d.expiresAt, now));
+  const total = active.reduce((sum, d) => sum + d.cap, 0n);
+  const shares = sharesOfCaps(active.map((d) => d.cap));
   return {
     total: total > 0n ? formatEther(total) : "",
-    rows: delegations.map((d, i) => ({
+    rows: active.map((d, i) => ({
       key: d.hash,
       delegate: d.delegate,
       percent: shares[i],
@@ -666,6 +670,7 @@ export function MyDelegates({
   const live = data?.kind === "found" ? data.delegations : null;
   const [total, setTotal] = useState("");
   const [rows, setRows] = useState<EditRow[]>([]);
+  const [renewals, setRenewals] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState("");
   // rows added in this session, counted: each new row's key, never reused after a removal
   const added = useRef(0);
@@ -757,7 +762,7 @@ export function MyDelegates({
               key: `new:${(added.current += 1)}`,
             })),
           }
-        : fromLive(live));
+        : fromLive(live, now));
     setFromOnboarding(!resume.current && chosen.length > 0);
     setTotal(start.total);
     setRows(start.rows);
@@ -794,6 +799,7 @@ export function MyDelegates({
   if (!collectionId) return null;
 
   const totalWei = toWei(total);
+  const endedLive = (live ?? []).filter((d) => isExpired(d.expiresAt, now));
   const sum = Math.round(rows.reduce((s, r) => s + r.percent, 0) * 100) / 100;
   const domainLabel = (id: Hex) =>
     id.toLowerCase() === collectionId.toLowerCase()
@@ -887,6 +893,32 @@ export function MyDelegates({
       ];
     });
     setPicked("");
+  };
+
+  /** Adds an ended delegation back as a new row with a future end date, at an equal part. */
+  const renew = (delegation: GivenDelegation, expiresAt: bigint) => {
+    const key = `new:${(added.current += 1)}`;
+    setRows((prev) => {
+      const next = diluteShares(
+        prev.map((r) => r.percent),
+        prev.map((r) => !!r.locked),
+      );
+      return [
+        ...prev.map((r, i) => ({ ...r, percent: next[i] })),
+        {
+          key,
+          delegate: delegation.delegate,
+          percent: next[prev.length],
+          domainId: delegation.domainId,
+          expiresAt,
+        },
+      ];
+    });
+    setRenewals((prev) => {
+      const next = { ...prev };
+      delete next[delegation.hash];
+      return next;
+    });
   };
 
   /** A row not signed yet leaves; the delegates left share the whole total, in their proportions. */
@@ -1238,6 +1270,71 @@ export function MyDelegates({
             );
           })}
         </ul>
+      )}
+
+      {endedLive.length > 0 && (
+        <div className="mt-5 space-y-2 rounded-lg border border-edge bg-surface p-3">
+          <h3 className="text-sm font-medium text-contrast">
+            Ended delegations
+          </h3>
+          <p className="text-xs leading-relaxed text-subtle">
+            These passed their end date and no longer vote. Choose a future date
+            and Renew to sign a replacement at an equal share; the ended one
+            stays on chain without a revocation.
+          </p>
+          <ul className="space-y-2">
+            {endedLive.map((d) => {
+              const day = renewals[d.hash] ?? "";
+              const next = day ? expiryAtEndOfDay(day) : null;
+              return (
+                <li key={d.hash} className="flex flex-wrap items-center gap-3">
+                  <Person
+                    address={d.delegate}
+                    name={nameOf(d.delegate)}
+                    member={isMember(d.delegate)}
+                  />
+                  <span className="text-xs text-warning">
+                    {d.expiresAt
+                      ? `Ended on ${expiryDay(d.expiresAt)}`
+                      : "Ended"}
+                  </span>
+                  <span className="text-xs text-muted">
+                    {domainLabel(d.domainId)} · {fmtTrust(d.cap)} per quest
+                  </span>
+                  <label
+                    htmlFor={`renew-${d.hash}`}
+                    className="text-sm text-muted"
+                  >
+                    Renew until
+                  </label>
+                  <Input
+                    id={`renew-${d.hash}`}
+                    type="date"
+                    className="w-40"
+                    value={day}
+                    onChange={(e) =>
+                      setRenewals((prev) => ({
+                        ...prev,
+                        [d.hash]: e.target.value,
+                      }))
+                    }
+                  />
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    type="button"
+                    disabled={next === null || next <= now}
+                    onClick={() => {
+                      if (next !== null && next > now) renew(d, next);
+                    }}
+                  >
+                    Renew
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       <div className="mt-5 max-w-xl">

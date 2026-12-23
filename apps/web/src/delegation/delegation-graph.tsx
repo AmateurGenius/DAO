@@ -123,9 +123,12 @@ export function DelegationGraph({
 
   // one link's part of what its wallet delegates of its own voice, among the links shown
   const shareOf = (l: GraphLink) => {
+    if (l.expiresAt !== null && l.expiresAt <= now) return null;
     const total = links.reduce(
       (sum, o) =>
-        o.kind === "delegation" && same(o.from, l.from)
+        o.kind === "delegation" &&
+        same(o.from, l.from) &&
+        (o.expiresAt === null || o.expiresAt > now)
           ? sum + (o.capPerQuest ?? 0n)
           : sum,
       0n,

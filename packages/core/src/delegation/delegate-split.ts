@@ -1,5 +1,7 @@
 import { getAddress, type Address, type Hex } from "viem";
 
+import { isExpired } from "./delegations";
+
 /**
  * The owner's delegates as the profile page edits them (spec/plan/profile.md
  * "Decided" 1 and 3, ADR 0015): a total per quest, one share per delegate
@@ -315,7 +317,7 @@ export function planDelegateChanges<T extends CurrentDelegation>({
     if (expiresAt !== null && expiresAt <= now)
       return {
         kind: "invalid",
-        reason: "Choose an end date in the future.",
+        reason: `Choose an end date in the future for ${row.delegate}.`,
       };
     sign.push({
       delegate: row.delegate,
@@ -324,6 +326,8 @@ export function planDelegateChanges<T extends CurrentDelegation>({
       ...(expiresAt === null ? {} : { expiresAt }),
     });
   }
-  const revoke = current.filter((c) => !kept.has(c.hash.toLowerCase()));
+  const revoke = current.filter(
+    (c) => !kept.has(c.hash.toLowerCase()) && !isExpired(c.expiresAt, now),
+  );
   return { kind: "ok", revoke, sign };
 }
