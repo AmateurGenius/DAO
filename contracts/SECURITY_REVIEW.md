@@ -3047,18 +3047,25 @@ pass covers this section's commits; they change no source, script or deploy path
 
 ## The decisions of 2026-12-23, and the app's side merged into the branch
 
-The lead developer settled the points the sections above left open, and the branch took in
+The deployment on 1155 moved from 2026-12-28 to 2026-12-23, at the lead developer's request. The
+verdicts above, each given for the deployment of 2026-12-28, hold for it: `contracts/src` has not
+changed since `ec440a1b`, nor `contracts/script` since `384ecdd5`, the commits the passes read.
+
+The lead developer settled the points that waited for a decision, and the branch took in
 `feat/dao-domain-core` (merge `d818d092`). No file of `contracts/src`, `contracts/script` or
 `contracts/test` changed.
 
 | Point | Where it stands |
 | --- | --- |
-| C-2 (Low) | Accepted: `RaiseUpgradeDelay` stays as it is (spec ADR 0146). Weighed again before the Safe raises the delay, when the enforcer will have users |
-| C-3 (Info) | Open; it fails closed. Issue #101 lists it |
-| B-6 (Info) | Closed by the lead developer: the edits of accepted ADRs 0131, 0134, 0135, 0138 and 0139 stay as they are. What matters is that an ADR keeps its number, so that no contributor's branch needs a rebase |
-| L-3 (Low) | Answered by spec ADR 0142, now accepted: the Safe, the only admin, keeps one schedule per quest. The contract is unchanged and the proof stays skipped |
-| F-3 (Info) | Fixed. `setup-mainnet.ts` no longer deploys the enforcer (`4631cc37`, from the merged branch), and `packages/core/src/delegation/delegation.fork.test.ts` is removed with its mentions in the developer docs, as pull request #84 does (`368171e6`). Its seven tests ran against an enforcer deployed with the old constructor; the newer fork suites check the same rules: the window, the cap, expiry, relays, revocations, own votes and the browser key |
-| Proposals on #100 | F-5, U-5 and Offsets land after the deployment if they hold up, compared with any other proposal for the same finding (issue #101) |
+| C-2 (Low) | Open, its residual accepted (spec ADR 0146): `RaiseUpgradeDelay` stays as it is. Weighed again before the Safe raises the delay, when the enforcer will have users |
+| C-3 (Info) | Open; it fails closed (issue #101) |
+| B-6 (Info) | Closed by the lead developer: the edits of accepted ADRs 0131, 0134, 0135, 0138 and 0139 stay as they are. What matters is that an ADR keeps its number, so that no contributor's branch needs a rebase. The records above name 0138 and 0139; the edits of 0131, 0134 and 0135 sit in the single commit each has on this branch, since that history was rewritten before it was pushed |
+| L-3 (Low) | Answered by spec ADR 0142, now accepted: the Safe, the only admin, keeps one schedule per quest. The contract is unchanged |
+| A-5 (Info) | Open. ADR 0142 is accepted, so the L-3 proof is to pin today's acceptance as a documented property; it waits until after the deployment |
+| F-3 (Info) | Fixed. `setup-mainnet.ts` no longer deploys the enforcer (`4631cc37`, from the merged branch), and `packages/core/src/delegation/delegation.fork.test.ts` is removed with its mentions in the developer docs, as pull request #84 does (`368171e6`). It deployed the enforcer with the old constructor's arguments, so on this branch its setup failed and none of its seven tests ran. v2's rules are checked by the Foundry fork suites, which deploy the enforcer behind its proxy: `DelegationManager.fork.t.sol` for the window, the cap, relays, revocations, own votes and the browser key, and `QuestVoteEnforcer.fork.t.sol` for the expiry. The TypeScript fork suites of `packages/core` check the app's side against the 13579 manifest's enforcer, `0xEF4b…28C6`, deployed before the proxy. chenyiheng162-byte offered on #103 to port the removed suite behind the proxy; like every proposal, it is weighed after the deployment (spec ADR 0147) |
+| Proposals on #100 | None lands before the deployment. After it, the proposals for F-5, U-5 and Offsets, and any other for the same findings, are compared, and the best one lands (spec ADR 0147) |
+| ADRs 0111 and 0127 | Accepted by the lead developer: the manifest's fields, and the graph and manifest scripts that steps 2 and 5 of the runbook run |
+| Den's interface (ADR 0131) | The Safe's batches go through it. Before each signature, the Safe transaction hash Den shows is compared with the one the Safe's `getTransactionHash` returns for the same batch, and a different one is not signed: by hand at the launch, the check outside the interface that ADR 0131 leaves for later. The graph batch ran through the Safe's `execTransaction` on a fork of 1155 (`spec/plan/dao-delegation-domain.md`, Mainnet launch) |
 
 The merge brings 24 commits of `packages/core`, `apps/web` and `spec/`. Its one conflict, the ADR
 index in `spec/README.md`, keeps both sides' rows. The runbook (`spec/plan/dao-delegation-domain.md`,
@@ -3066,6 +3073,7 @@ Mainnet launch) now runs every step from one checkout of `feat/enforcer-v2`.
 
 Checks on the merged branch, 2026-12-23 (Node 26.7.0, Foundry 1.7.1): `bun run lint`,
 `typecheck`, `format:check` and `build` pass; `bun run test` passes 1,093 tests of
-`packages/core` with 67 skipped (the fork suites, without an RPC) and 331 of `apps/web`;
-`forge test` passes 297 with 6 skipped. No `contract-reviewer` pass covers this section's commits;
-they change no source, script or test of `contracts/`.
+`packages/core` with 67 skipped (the 8 fork files, without an RPC) and 331 of `apps/web`;
+`forge build --deny warnings` passes, and `forge test` passes 297 with 6 skipped. No
+`contract-reviewer` pass covers this section's commits; they change no source, script or test of
+`contracts/`.
