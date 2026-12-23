@@ -11,6 +11,7 @@ import { NoValue } from "@intuition-box/ui/no-value";
 import { formatEther } from "viem";
 
 import { accountName, shortAddress } from "@/components/account";
+import { useNow } from "@/lib/use-now";
 
 /**
  * The delegation graph, drawn like the explainer's liquid voting scene:
@@ -53,6 +54,13 @@ const day = (d: string | Date) =>
     month: "short",
     day: "numeric",
     year: "numeric",
+  });
+const expiryDay = (seconds: bigint) =>
+  new Date(Number(seconds) * 1000).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
   });
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** A share from 0 to 1 as a percentage, at most one decimal. */
@@ -105,10 +113,13 @@ export function DelegationGraph({
     l.capPerQuest === null
       ? "cap unknown"
       : `up to ${formatEther(l.capPerQuest)} ${INTUITION.currencySymbol} per quest`;
+  const now = BigInt(Math.floor(useNow(60_000) / 1000));
   const expiryOf = (l: GraphLink) =>
     l.expiresAt === null
       ? "No expiry"
-      : day(new Date(Number(l.expiresAt) * 1000));
+      : l.expiresAt <= now
+        ? `Ended on ${expiryDay(l.expiresAt)}`
+        : expiryDay(l.expiresAt);
 
   // one link's part of what its wallet delegates of its own voice, among the links shown
   const shareOf = (l: GraphLink) => {

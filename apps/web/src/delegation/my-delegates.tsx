@@ -19,6 +19,11 @@ import {
   type DelegateRow,
 } from "@intuition-box/core/delegation/delegate-split";
 import {
+  expiryAtEndOfDay,
+  expiryDateOf,
+  isExpired,
+} from "@intuition-box/core/delegation/delegations";
+import {
   browserStore,
   clearChoice,
   readChoice,
@@ -62,6 +67,7 @@ import { fmtTrust } from "@/components/amount";
 import { Field, SubmitButton, TxError } from "@/components/forms";
 import { useTxAction } from "@/components/use-tx-action";
 import { useProtocolConfig } from "@/intuition/multivault";
+import { useNow } from "@/lib/use-now";
 import { useReorder } from "@/lib/use-reorder";
 import { useAccountNames } from "@/members/use-account-names";
 import { DelegatesSkeleton } from "@/profile/profile-skeleton";
@@ -113,6 +119,7 @@ function fromLive(delegations: GivenDelegation[]): {
       delegate: d.delegate,
       percent: shares[i],
       domainId: d.domainId,
+      expiresAt: d.expiresAt ?? null,
       current: d.hash,
     })),
   };
@@ -142,6 +149,15 @@ const toWei = (v: string) => {
     return null;
   }
 };
+
+/** A calendar day of an expiry, shown in UTC as it was chosen. */
+const expiryDay = (seconds: bigint) =>
+  new Date(Number(seconds) * 1000).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 
 const SAVE_LABELS: OpLabels = {
   running: "Saving your delegates…",
@@ -193,7 +209,12 @@ function rules(s: SaveStep, ctx: StepContext) {
       "Credited to",
       "your wallet, always: the stakes are yours, you can withdraw or change them any time",
     ),
-    line("Until", "you revoke it"),
+    line(
+      "Until",
+      s.expiresAt === undefined
+        ? "you revoke it"
+        : `ends on ${expiryDay(s.expiresAt)}`,
+    ),
   ];
 }
 
@@ -641,6 +662,7 @@ export function MyDelegates({
   };
 }) {
   const { data, collectionId, publisher, save, revoke } = hook;
+  const now = BigInt(Math.floor(useNow(60_000) / 1000));
   const live = data?.kind === "found" ? data.delegations : null;
   const [total, setTotal] = useState("");
   const [rows, setRows] = useState<EditRow[]>([]);
@@ -797,6 +819,7 @@ export function MyDelegates({
     current: live ?? [],
     voices: data.voices,
     relays: data.relays,
+    now,
   });
   const revoking = new Set(
     plan.kind === "ok" ? plan.revoke.map((d) => d.hash) : [],
@@ -1024,6 +1047,7 @@ export function MyDelegates({
         <ul className="mt-5 space-y-3">
           {rows.map((r, index) => {
             const given = live?.find((l) => l.hash === r.current);
+            const ended = !!given && isExpired(given.expiresAt, now);
             const canDrag = rows.length > 1;
             const cap = totalWei !== null ? capOf(totalWei, r.percent) : null;
             return (
@@ -1091,7 +1115,13 @@ export function MyDelegates({
                       </Toggle>
                     )}
                     {given && !changed(r) && (
-                      <span className="text-xs text-subtle">Signed</span>
+                      <span
+                        className={`text-xs ${ended ? "text-warning" : "text-subtle"}`}
+                      >
+                        {ended && given.expiresAt
+                          ? `Ended on ${expiryDay(given.expiresAt)}`
+                          : "Signed"}
+                      </span>
                     )}
                     {given && changed(r) && (
                       <span className="text-xs text-warning">
@@ -1142,6 +1172,24 @@ export function MyDelegates({
                         ))}
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 text-sm text-muted">
+                    <label htmlFor={`ends-${r.key}`}>Ends</label>
+                    <Input
+                      id={`ends-${r.key}`}
+                      type="date"
+                      title="Optional: leave empty for no end date (ends at the end of the day, UTC)"
+                      className="w-40"
+                      value={
+                        r.expiresAt != null ? expiryDateOf(r.expiresAt) : ""
+                      }
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        const next = value ? expiryAtEndOfDay(value) : null;
+                        if (value === "" || next !== null)
+                          update(r.key, { expiresAt: next });
+                      }}
+                    />
                   </div>
                   <div className="min-w-70 flex-1">
                     <ShareSlider
@@ -1239,10 +1287,10 @@ export function MyDelegates({
           {rows.length > 0 && sum !== 100 && ". They must add up to 100 %."}
         </p>
         <p className="max-w-prose text-xs leading-relaxed text-subtle">
-          A signed delegation cannot be modified. Saving a changed share or
-          quest revokes the old delegation and signs a new one. This browser’s
-          key signs and revokes for your delegation account, with no popup;
-          revoking spends a little of its gas.
+          A signed delegation cannot be modified. Saving a changed share, quest
+          or end date revokes the old delegation and signs a new one. This
+          browser’s key signs and revokes for your delegation account, with no
+          popup; revoking spends a little of its gas.
           {publisher
             ? " The Quest publisher then publishes each new delegation on Intuition, at its cost, where your delegate finds it."
             : " Each new delegation then takes up to two transactions to publish it on Intuition, where your delegate finds it."}

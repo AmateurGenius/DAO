@@ -206,17 +206,26 @@ export type CurrentDelegation = {
   delegate: Address;
   domainId: Hex;
   cap: bigint;
+  /** Unix seconds when it ends; null or omitted for no end date (ADR 0012). */
+  expiresAt?: bigint | null;
 };
 
-/** One delegate as edited: its share, its domain, and the live delegation it started from, if any. */
+/** One delegate as edited: its share, its domain, its end date, and the live delegation it started from, if any. */
 export type DelegateRow = {
   delegate: Address;
   percent: number;
   domainId: Hex;
   current?: Hex;
+  /** Unix seconds when it ends; null or omitted for no end date. */
+  expiresAt?: bigint | null;
 };
 
-export type DelegateToSign = { delegate: Address; domainId: Hex; cap: bigint };
+export type DelegateToSign = {
+  delegate: Address;
+  domainId: Hex;
+  cap: bigint;
+  expiresAt?: bigint;
+};
 
 export type DelegateChanges<T extends CurrentDelegation = CurrentDelegation> =
   | { kind: "ok"; revoke: T[]; sign: DelegateToSign[] }
@@ -232,10 +241,13 @@ export function planDelegateChanges<T extends CurrentDelegation>({
   total,
   rows,
   current,
+  now = BigInt(Math.floor(Date.now() / 1000)),
 }: {
   total: bigint;
   rows: readonly DelegateRow[];
   current: readonly T[];
+  /** Unix seconds, for refusing an end date already passed; now when omitted. */
+  now?: bigint;
 }): DelegateChanges<T> {
   if (rows.length > 0) {
     if (total <= 0n)
@@ -279,11 +291,14 @@ export function planDelegateChanges<T extends CurrentDelegation>({
     const live = row.current
       ? byHash.get(row.current.toLowerCase())
       : undefined;
+    const expiresAt = row.expiresAt ?? null;
+    const liveExpiresAt = live?.expiresAt ?? null;
     // the row gives the live cap exactly, or it is the share shown at the total shown: the
     // shown shares are rounded, so a tolerance would hide a small edit (PR #21 review, finding 9)
     const unchanged =
       live &&
       live.domainId.toLowerCase() === row.domainId.toLowerCase() &&
+      liveExpiresAt === expiresAt &&
       (capOf(total, row.percent) === live.cap ||
         (total === liveTotal &&
           shown.get(live.hash.toLowerCase()) === bps(row.percent)));
@@ -297,7 +312,17 @@ export function planDelegateChanges<T extends CurrentDelegation>({
         kind: "invalid",
         reason: `The cap of ${row.delegate} rounds to 0: raise the total or its share.`,
       };
-    sign.push({ delegate: row.delegate, domainId: row.domainId, cap });
+    if (expiresAt !== null && expiresAt <= now)
+      return {
+        kind: "invalid",
+        reason: "Choose an end date in the future.",
+      };
+    sign.push({
+      delegate: row.delegate,
+      domainId: row.domainId,
+      cap,
+      ...(expiresAt === null ? {} : { expiresAt }),
+    });
   }
   const revoke = current.filter((c) => !kept.has(c.hash.toLowerCase()));
   return { kind: "ok", revoke, sign };
