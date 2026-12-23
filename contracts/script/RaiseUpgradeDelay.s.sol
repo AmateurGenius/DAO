@@ -53,16 +53,17 @@ contract RaiseUpgradeDelay is Script {
     /// @notice The most blocks one query for logs covers.
     uint256 public constant LOG_SPAN = 100_000;
 
-    /// @notice Reads `TIMELOCK_ADDRESS`, `TIMELOCK_DEPLOYMENT_BLOCK` and `RAISE_SALT` (0 when unset),
-    ///         reads the Timelock's logs from that block to the current one, and prints the two
-    ///         transactions and the operation id.
+    /// @notice Reads `TIMELOCK_ADDRESS`, `TIMELOCK_DEPLOYMENT_BLOCK` and `RAISE_SALT` (0 when unset
+    ///         or empty; otherwise 32 bytes in hex), reads the Timelock's logs from that block to the
+    ///         current one, and prints the two transactions and the operation id.
     /// @return schedule The first transaction.
     /// @return execute The second.
     function run() external view returns (SafeTransaction memory schedule, SafeTransaction memory execute) {
         // vm.envAddress and vm.envUint revert when the variable is unset.
         TimelockController timelock = TimelockController(payable(vm.envAddress("TIMELOCK_ADDRESS")));
         uint256 creationBlock = vm.envUint("TIMELOCK_DEPLOYMENT_BLOCK");
-        bytes32 salt = vm.envOr("RAISE_SALT", bytes32(0));
+        string memory saltText = vm.envOr("RAISE_SALT", string(""));
+        bytes32 salt = bytes(saltText).length == 0 ? bytes32(0) : vm.parseBytes32(saltText);
         bytes32[] memory scheduled =
             scheduledOperations(timelock, logsOf(address(timelock), creationBlock, block.number));
         (schedule, execute) = transactions(timelock, scheduled, salt);

@@ -309,6 +309,35 @@ contract RaiseUpgradeDelayTest is Test {
         assertEq(abi.encode(execute), abi.encode(expected));
     }
 
+    /// An empty or unset `RAISE_SALT` is 0; a malformed one is refused instead of silently becoming 0.
+    function test_Run_EmptySaltIsZeroAndMalformedSaltReverts() public {
+        vm.roll(block.number + 100);
+        VmSafe.EthGetLogs[] memory logs = _logs();
+        RaiseUpgradeDelayHarness harness = new RaiseUpgradeDelayHarness();
+        harness.serve(logs, address(timelock), creationBlock, block.number);
+        vm.setEnv("TIMELOCK_ADDRESS", vm.toString(address(timelock)));
+        vm.setEnv("TIMELOCK_DEPLOYMENT_BLOCK", vm.toString(creationBlock));
+        vm.setEnv("RAISE_SALT", "");
+        (RaiseUpgradeDelay.SafeTransaction memory schedule, RaiseUpgradeDelay.SafeTransaction memory execute) =
+            harness.run();
+        (RaiseUpgradeDelay.SafeTransaction memory expectedSchedule, RaiseUpgradeDelay.SafeTransaction memory expected) =
+            raiser.transactions(timelock, raiser.scheduledOperations(timelock, logs), bytes32(0));
+        assertEq(abi.encode(schedule), abi.encode(expectedSchedule));
+        assertEq(abi.encode(execute), abi.encode(expected));
+
+        string[4] memory malformed = ["not-hex", "1", "0x01", "0xzz"];
+        for (uint256 i; i < malformed.length; ++i) {
+            vm.setEnv("RAISE_SALT", malformed[i]);
+            try harness.run() returns (
+                RaiseUpgradeDelay.SafeTransaction memory, RaiseUpgradeDelay.SafeTransaction memory
+            ) {
+                fail("malformed RAISE_SALT accepted");
+            } catch (bytes memory reason) {
+                assertGt(reason.length, 0, "malformed RAISE_SALT reverted without a reason");
+            }
+        }
+    }
+
     /// Once the delay is 7 days, the script prints no raise.
     function test_RevertWhen_TheDelayIsAlreadyRaised() public {
         _raiseNow(bytes32(0));
