@@ -30,7 +30,7 @@ are there so that the deployment and the upgrades after it move fast.
 
 ## Alternatives
 
-- **The review's fix before the deployment**: a change to `contracts/` a few days before the
+- **The review's fix before the deployment**: a change to `contracts/` on the day of the
   launch, for a script that only runs after it.
 - **The review's fix now, ahead of the raise that needs it**: nothing needs it before the Safe
   raises the delay. Issue #101 lists C-2 and C-3, and a proposal for either is compared with the
