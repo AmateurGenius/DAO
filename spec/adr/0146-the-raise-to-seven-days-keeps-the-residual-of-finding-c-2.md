@@ -32,9 +32,9 @@ are there so that the deployment and the upgrades after it move fast.
 
 - **The review's fix before the deployment**: a change to `contracts/` a few days before the
   launch, for a script that only runs after it.
-- **The review's fix before the raise, made now**: nothing needs it before the Safe raises the
-  delay. Issue #101 lists C-2 and C-3, and a proposal for either is judged after the deployment
-  like the others on the reference pull request (ADR 0135).
+- **The review's fix now, ahead of the raise that needs it**: nothing needs it before the Safe
+  raises the delay. Issue #101 lists C-2 and C-3, and a proposal for either is compared with the
+  others after the deployment (ADR 0147).
 
 ## Consequences
 
@@ -42,4 +42,4 @@ are there so that the deployment and the upgrades after it move fast.
   raise's execution. The Timelock's `CallScheduled` events show each one, with its delay.
 - The residual counts at the raise, which ADR 0132 places once the DAO is active, so when the
   enforcer has users: it is weighed again before the Safe raises the delay.
-- C-2 and C-3 stay open in the security review, recorded by this ADR.
+- In the security review, C-2 is open, its residual accepted by this ADR, and C-3 is open.
