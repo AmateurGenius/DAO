@@ -1,6 +1,6 @@
 # 0142 — The Safe schedules a quest with a batch built from the enforcer's own ids
 
-**Status:** Proposed (Claude, 2026-12-22)
+**Status:** Accepted (user, 2026-12-23)
 **Date:** 2026-12-22
 **Follows:** 0011 (an admin keeps one schedule by redeeming the old one), 0134 (a quest is filed as
 a subdomain when it is scheduled), 0138 (the Safe batches in its interface, simulated on a fork
