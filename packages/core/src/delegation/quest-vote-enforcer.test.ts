@@ -102,7 +102,7 @@ describe("questVoteEnforcerDeployment: the per-chain manifest (ADR 0014)", () =>
     });
   });
 
-  it("reads the has voting account and has delegation manager predicates when the manifest names them", () => {
+  it("reads the has voting account and has delegation account predicates when the manifest names them", () => {
     const HAS_VA: Hex = `0x${"a1".repeat(32)}`;
     const HAS_DM: Hex = `0x${"d2".repeat(32)}`;
     expect(

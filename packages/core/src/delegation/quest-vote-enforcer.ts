@@ -58,7 +58,7 @@ export type QuestVoteEnforcerConfig = {
   endsOnId: Hex;
 };
 
-/** Term ids of `has voting account` and `has delegation manager` (spec/plan/delegation-account.md, Ontology). */
+/** Term ids of `has voting account` and `has delegation account` (spec/plan/delegation-account.md, Ontology). */
 export type AccountPredicates = {
   hasVotingAccountId: Hex | null;
   hasDelegationManagerId: Hex | null;
@@ -68,7 +68,7 @@ export type AccountPredicates = {
 export const ACCOUNT_PREDICATE_LABELS: Record<keyof AccountPredicates, string> =
   {
     hasVotingAccountId: "has voting account",
-    hasDelegationManagerId: "has delegation manager",
+    hasDelegationManagerId: "has delegation account",
   };
 
 export type EnforcerDeployment =
@@ -120,7 +120,7 @@ const enforcerManifestSchema = z.object({
   endsOnId: termId,
   deployBlock: z.number().int().nonnegative(),
   publisher: nonZeroAddress.optional(),
-  /** The `has voting account` and `has delegation manager` predicates (spec/plan/delegation-account.md, Ontology), once created. */
+  /** The `has voting account` and `has delegation account` predicates (spec/plan/delegation-account.md, Ontology), once created. */
   hasVotingAccountId: termId.optional(),
   hasDelegationManagerId: termId.optional(),
   /** The enforcer's `timelock()` and `pauser()` (ADR 0110). */

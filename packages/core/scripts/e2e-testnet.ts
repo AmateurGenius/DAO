@@ -1081,7 +1081,7 @@ async function publishLink(p: PartyName): Promise<void> {
     verdict.ok ? "" : json(verdict.fault),
   );
   if (!predicates.hasDelegationManagerId)
-    throw new Error("The manifest names no has delegation manager predicate");
+    throw new Error("The manifest names no has delegation account predicate");
   const plan = await prepareManagerLinkPublication({
     client,
     pin,

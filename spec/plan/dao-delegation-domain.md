@@ -164,7 +164,7 @@ does not hold. The batch files go outside the checkout, so `git status` stays em
 
    It reads the broadcast record step 3 wrote, its default `--broadcast`, and the chain, prints the
    manifest, and stops on any difference from the deployment the script makes. Before `--write`, its
-   `hasVotingAccountId` and `hasDelegationManagerId` must be the two predicates the graph batch
+   `hasVotingAccountId` and `hasDelegationManagerId` (`has voting account` and `has delegation account`, ADR 0148) must be the two predicates the graph batch
    created, which it finds on the indexer by their labels. It names no `publisher`, since no earlier
    manifest of 1155 holds one, so the app shares delegations from the owner's wallet. `--write`
    writes `packages/core/deployments/1155.json`; its `timelockBlock` goes into

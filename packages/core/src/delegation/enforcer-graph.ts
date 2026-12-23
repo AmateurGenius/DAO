@@ -54,8 +54,9 @@ export interface PinnedThing {
 
 /**
  * The predicates, found by their label as the Intuition skill finds a
- * predicate, or pinned as these Things. The account predicates keep the
- * fields they were pinned with on 13579, so mainnet gets the same content.
+ * predicate, or pinned as these Things. `has voting account` keeps the fields
+ * it was pinned with on 13579, so mainnet gets the same atom; 13579's
+ * `has delegation manager` is `has delegation account` on 1155 (ADR 0148).
  */
 export const ENFORCER_GRAPH_PREDICATES = {
   of: {
@@ -86,7 +87,7 @@ export const ENFORCER_GRAPH_PREDICATES = {
   hasDelegationManagerId: {
     name: ACCOUNT_PREDICATE_LABELS.hasDelegationManagerId,
     description:
-      "Links a wallet to its signed manager link, which names its Quest delegation manager.",
+      "Links a wallet to its signed manager link, which names its Quest delegation account.",
     image: "",
     url: "",
   },

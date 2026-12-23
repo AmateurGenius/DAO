@@ -206,7 +206,7 @@ describe("planEnforcerGraph", () => {
       hasDelegationManagerId: HAS_DELEGATION_MANAGER,
     });
     expect(plan.problems).toEqual([
-      `The manifest names ${HAS_DELEGATION_MANAGER} for "has delegation manager", the graph none`,
+      `The manifest names ${HAS_DELEGATION_MANAGER} for "has delegation account", the graph none`,
     ]);
   });
 
