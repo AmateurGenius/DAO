@@ -1,6 +1,6 @@
 # 0127 — The enforcer's graph and its manifest have scripts of their own
 
-**Status:** Proposed (Claude, 2026-12-22)
+**Status:** Accepted (user, 2026-12-23)
 **Date:** 2026-12-22
 **Follows:** 0126 (the enforcer is deployed by the Foundry script only), 0112 (the DAO level),
 0119 (the deploy script), 0134 (the DAO's domains), 0136 (the ids pinned), 0138 (who signs),
@@ -93,7 +93,7 @@ named the contract its transaction created.
   - It records the `is subdomain of` id and the Timelock's creation block, from which
     `RaiseUpgradeDelay` reads the Timelock's logs (`TIMELOCK_DEPLOYMENT_BLOCK`, ADR 0141).
   - It keeps the manifest's fields the deployment does not set, the publisher and the
-    predicates, and records the commit Foundry deployed from (ADR 0118).
+    predicates, and records the commit Foundry deployed from.
 
 ## Alternatives considered
 

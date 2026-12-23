@@ -1,6 +1,6 @@
 # 0111 — The manifest names the enforcer's proxy, the DAO level, the Timelock and the pauser
 
-**Status:** Proposed (Claude, 2026-12-22)
+**Status:** Accepted (user, 2026-12-23)
 **Date:** 2026-12-22
 **Amends:** 0014 (the fields of the per-chain manifest)
 **Details:** ADRs 0110 and 0112, `packages/core/src/delegation/quest-vote-enforcer.ts`
