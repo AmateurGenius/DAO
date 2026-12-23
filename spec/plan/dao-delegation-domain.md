@@ -71,20 +71,16 @@ signs every write on 1155: the Safe's batches in the Safe's interface, the deplo
 browser wallet. No script sends anything on 1155 (ADR 0138). Each batch is simulated as the Safe
 on a local anvil fork of 1155 before it is signed.
 
-Until both branches are merged, the steps use two checkouts:
-
-- one of `feat/enforcer-v2`, clean and at its pushed head, for the contracts: steps 3 and 4 and
-  the raise. The broadcast record keeps the commit it deployed from (ADR 0118);
-- one of `feat/dao-domain-core` for the scripts of `packages/core`: steps 2, 5 and 6. Its
-  `contracts/` holds the previous enforcer, so nothing is deployed from it.
+Every step runs from one checkout of `feat/enforcer-v2`, clean and at its pushed head: the
+broadcast record keeps the commit it deployed from (ADR 0118).
 
 1. **Fund the Safe** `0x73AAEc7C83d76EaE2Ae5D7C521FDa64910839658`: before step 2 with the total the
    graph script prints for its batch, and before step 6 with the total the schedule script prints.
-2. **The graph**, from the `feat/dao-domain-core` checkout. With no manifest on 1155 yet, the
+2. **The graph.** With no manifest on 1155 yet, the
    script takes the three atoms the deploy script pins, and the app's admins, whose scheduled
    quests it files with their `is subdomain of` claim. Both mainnet quests are scheduled by
    `0x868fE5943fc9F1f515b72601951eFA20B693Daf0`; `0xf5004d3895b96c4371BB5773732c13ADCB746a19` also
-   holds their dates, an address to identify with Jérémy.
+   holds their dates, which the lead developer takes for Jérémy's, to confirm with him.
 
    ```sh
    cd packages/core && bun --env-file=<the app's .env> scripts/setup-enforcer-graph.ts --chain 1155 \
@@ -99,7 +95,7 @@ Until both branches are merged, the steps use two checkouts:
    `0x4fc0ee92eced8378da061ab16b75a89e2de5d801b1978ca809eaedb700d0c6e4` and
    `0x8231a9d7296bb8d87902636a5e32730edabcb8c0855bed88577b1a8f18702eea`. The Safe imports
    `graph.json` in its Transaction Builder and executes it.
-3. **The deployment**, from the `feat/enforcer-v2` checkout.
+3. **The deployment.**
 
    ```sh
    cd contracts && EXPECTED_CHAIN_ID=1155 forge script script/DeployQuestVoteEnforcer.s.sol \
@@ -133,11 +129,11 @@ Until both branches are merged, the steps use two checkouts:
 
    Not rehearsed. On 2026-12-22 the API answered its verification actions, and showed none of the
    MultiVault, its implementation, the Safe's singleton or the `DelegationManager` as verified.
-5. **The manifest**, from the `feat/dao-domain-core` checkout:
+5. **The manifest:**
 
    ```sh
    cd packages/core && bun scripts/write-enforcer-manifest.ts --chain 1155 \
-     --broadcast <the feat/enforcer-v2 checkout>/contracts/broadcast/DeployQuestVoteEnforcer.s.sol/1155/run-latest.json
+     --broadcast ../../contracts/broadcast/DeployQuestVoteEnforcer.s.sol/1155/run-latest.json
    ```
 
    It reads the broadcast record and the chain, prints the manifest, and stops on any difference
@@ -147,7 +143,7 @@ Until both branches are merged, the steps use two checkouts:
    one, so the app shares delegations from the owner's wallet. `--write` writes
    `packages/core/deployments/1155.json`; its `timelockBlock` goes into
    `TIMELOCK_DEPLOYMENT_BLOCK` for the raise.
-6. **The Safe schedules a quest**, from the `feat/dao-domain-core` checkout.
+6. **The Safe schedules a quest.**
 
    ```sh
    cd packages/core && bun scripts/schedule-quest-as-safe.ts --chain 1155 --enforcer <the proxy> \
@@ -158,16 +154,16 @@ Until both branches are merged, the steps use two checkouts:
    Then the same with `--simulate --rpc <a local anvil fork of 1155>`, then the Safe signs
    `schedule.json`.
 7. **The votes**, from small amounts (issue #102), through an app that reads `1155.json` and holds
-   the app side of `feat/dao-domain-core`, with the Safe in `VITE_QUEST_ADMINS`. That app is either
-   a local one run from that checkout (`bun dev`), or the deployed one once the branch, with step
+   this branch's app side, with the Safe in `VITE_QUEST_ADMINS`. That app is either a local one run
+   from this checkout (`bun dev`), or the deployed one once the branch, with step
    5's `1155.json` committed on it, reaches `main` through `dev`, a merge the lead developer and
    Jérémy decide; Coolify deploys `main`. The enforcer takes an own vote at any time, and a
    delegated vote only inside the quest's window: for the quest of 2026-12-28 to 2027-01-03, from
    2026-12-31 00:00:00 UTC to 2027-01-02 23:59:59 UTC.
 
 After the launch, the Safe raises the Timelock's delay to 7 days with the two transactions
-`contracts/script/RaiseUpgradeDelay.s.sol` prints, run from the `feat/enforcer-v2` checkout (ADRs
-0132, 0141). Finding C-2 of `contracts/SECURITY_REVIEW.md` is open before it.
+`contracts/script/RaiseUpgradeDelay.s.sol` prints (ADRs 0132, 0141). The residual of its finding
+C-2 is accepted (ADR 0146).
 
 Rehearsed on a local fork of 1155, the Safe and the lead developer's wallet impersonated: step 2;
 step 3 broadcast with `--unlocked` in place of `--browser` and without `--slow`, so anvil mined the
