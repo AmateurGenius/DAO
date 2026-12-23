@@ -507,6 +507,7 @@ describe.skipIf(!RPC)(
         chainId: CHAIN,
         multivault: MV,
         enforcer: getAddress(deployed),
+        daoId: null,
         collectionId: COLLECTION,
         bestOfId: BEST_OF,
         startsOnId: STARTS_ON,

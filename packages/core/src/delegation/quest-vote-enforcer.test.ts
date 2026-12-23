@@ -64,6 +64,7 @@ const config: QuestVoteEnforcerConfig = {
   chainId: 13579,
   multivault: MULTIVAULT,
   enforcer: ENFORCER,
+  daoId: null,
   collectionId: COLLECTION,
   bestOfId: BEST_OF,
   startsOnId: STARTS_ON,
@@ -96,6 +97,8 @@ describe("questVoteEnforcerDeployment: the per-chain manifest (ADR 0014)", () =>
       deployBlock: 123n,
       publisher: null,
       predicates: { hasVotingAccountId: null, hasDelegationManagerId: null },
+      timelock: null,
+      pauser: null,
     });
   });
 
@@ -192,6 +195,66 @@ describe("questVoteEnforcerDeployment: the per-chain manifest (ADR 0014)", () =>
     expect(result).toMatchObject({
       kind: "invalid",
       reason: expect.stringMatching(/\S/),
+    });
+  });
+});
+
+describe("questVoteEnforcerDeployment: the DAO level, the Timelock and the pauser (ADR 0111)", () => {
+  const load = (m: unknown) =>
+    questVoteEnforcerDeployment(
+      13579,
+      { 13579: m },
+      { multivault: MULTIVAULT },
+    );
+  // Placeholders: never the deployed ones.
+  const DAO: Hex = `0x${"da".repeat(32)}`;
+  const TIMELOCK: Address = "0x7171717171717171717171717171717171717171";
+  const PAUSER: Address = "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+  it("reads the DAO level’s term id into the config, lowercased as the indexer stores it", () => {
+    expect(
+      load({ ...manifest, daoId: DAO.toUpperCase().replace("0X", "0x") }),
+    ).toMatchObject({ kind: "deployed", config: { daoId: DAO } });
+  });
+
+  it("has no DAO level when the manifest names none, as an enforcer deployed before it", () => {
+    expect(load(manifest)).toMatchObject({
+      kind: "deployed",
+      config: { daoId: null },
+    });
+  });
+
+  it("reads the Timelock and the pauser, checksummed, and null where the manifest names none", () => {
+    expect(
+      load({
+        ...manifest,
+        timelock: TIMELOCK.toLowerCase(),
+        pauser: PAUSER.toLowerCase(),
+      }),
+    ).toMatchObject({
+      kind: "deployed",
+      timelock: getAddress(TIMELOCK),
+      pauser: getAddress(PAUSER),
+    });
+    expect(load(manifest)).toMatchObject({
+      kind: "deployed",
+      timelock: null,
+      pauser: null,
+    });
+  });
+
+  it.each([
+    ["a short DAO id", "daoId", "0xda"],
+    ["a zero DAO id", "daoId", zeroHash],
+    ["a DAO id that is not hex", "daoId", "(DAO, of, intuition.box)"],
+    ["a Timelock that is not an address", "timelock", "0x7171"],
+    ["a zero Timelock", "timelock", zeroAddress],
+    ["a pauser that is not an address", "pauser", "the Safe"],
+    ["a zero pauser", "pauser", zeroAddress],
+  ])("refuses a manifest with %s, naming the field", (_label, field, bad) => {
+    expect(load({ ...manifest, [field]: bad })).toMatchObject({
+      kind: "invalid",
+      reason: expect.stringContaining(field),
     });
   });
 });
@@ -393,6 +456,28 @@ describe("QuestVoteEnforcer terms of every layout (ADRs 0033, 0039)", () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("questVoteEnforcerAbi: the deployment's settings", () => {
+  it("reads every id and offset the enforcer pins, and whether an admin is listed", () => {
+    const names = questVoteEnforcerAbi
+      .filter((item) => item.type === "function")
+      .map((item) => item.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "MULTI_VAULT",
+        "DAO_ID",
+        "COLLECTION_ID",
+        "BEST_OF_ID",
+        "SUBDOMAIN_OF_ID",
+        "STARTS_ON_ID",
+        "ENDS_ON_ID",
+        "DELEGATE_OPENS",
+        "DELEGATE_CLOSES",
+        "isAdmin",
+      ]),
+    );
   });
 });
 

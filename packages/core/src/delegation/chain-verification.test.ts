@@ -30,7 +30,11 @@ import {
 import { deriveDelegationAccount } from "./delegation-account";
 import { buildDelegation, buildRelay, expiryCaveat } from "./delegations";
 import { FRAMEWORK } from "./framework";
-import { buildManagerLink, signManagerLink } from "./manager-link";
+import {
+  buildManagerLink,
+  frameworkCaveats,
+  signManagerLink,
+} from "./manager-link";
 import {
   encodeLinkedTerms,
   encodeManagerLinkTerms,
@@ -48,6 +52,7 @@ const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
@@ -444,7 +449,7 @@ beforeAll(async () => {
       capPerQuest: parseEther("5"),
       manager: managerA,
     }),
-    CHAIN,
+    CONFIG,
   );
   linkB = await signManagerLink(
     walletOf(B),
@@ -454,7 +459,7 @@ beforeAll(async () => {
       capPerQuest: parseEther("1"),
       manager: managerB,
     }),
-    CHAIN,
+    CONFIG,
   );
   // A's DA delegates to B's DA, naming B's live manager link; signed by A's browser key.
   dmAToB = await signDelegation(
@@ -578,12 +583,14 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
     ).toEqual({ ok: false, fault: { kind: "not-rooted" } });
   });
 
-  it("refuses a root that is not a manager link: one QuestVoteEnforcer caveat with 128-byte terms", () => {
-    const [caveat] = linkA.caveats;
+  it("refuses a root that is not a manager link: QuestVoteEnforcer first, with 128-byte terms", () => {
+    const [caveat, ...bounds] = linkA.caveats;
     const variants: Delegation["caveats"][] = [
       [],
-      [caveat, expiry],
-      [{ ...caveat, enforcer: "0x6666666666666666666666666666666666666666" }],
+      [
+        { ...caveat, enforcer: "0x6666666666666666666666666666666666666666" },
+        ...bounds,
+      ],
       [
         {
           ...caveat,
@@ -593,6 +600,7 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
             capPerQuest: 1n,
           }),
         },
+        ...bounds,
       ],
       [
         linkedCaveat({
@@ -602,12 +610,52 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
           manager: DM_A,
           delegateLink: zeroHash,
         }),
+        ...bounds,
       ],
+      [...bounds, caveat],
     ];
     for (const caveats of variants) {
       expect(shape([{ ...linkA, caveats }], DM_A)).toEqual({
         ok: false,
         fault: { kind: "caveats", index: 0 },
+      });
+    }
+  });
+
+  it("refuses a manager link without exactly the framework’s three caveats after QuestVoteEnforcer: the MultiVault, deposit and depositBatch, its wallet as receiver (ADR 0130)", () => {
+    const [caveat, targets, methods, calldata] = linkA.caveats;
+    const [otherVault, , otherReceiver] = frameworkCaveats(
+      { multivault: "0xF76d6976DeBFbB012ebc53e925BC4AEFCaA7C6c6" },
+      B.address,
+    );
+    const variants: Record<string, Delegation["caveats"]> = {
+      "QuestVoteEnforcer alone, as signed before ADR 0130": [caveat],
+      "an expiry instead": [caveat, expiry],
+      "no AllowedTargets": [caveat, methods, calldata],
+      "no AllowedMethods": [caveat, targets, calldata],
+      "no AllowedCalldata": [caveat, targets, methods],
+      "out of order": [caveat, targets, calldata, methods],
+      "another MultiVault": [caveat, otherVault, methods, calldata],
+      "deposit alone": [
+        caveat,
+        targets,
+        { ...methods, terms: "0x2fb1d270" },
+        calldata,
+      ],
+      "another receiver": [caveat, targets, methods, otherReceiver],
+      "an extra caveat": [caveat, targets, methods, calldata, expiry],
+    };
+    for (const [label, caveats] of Object.entries(variants)) {
+      const root = { ...linkA, caveats };
+      // the delegation hangs on this root: its hash changes with its caveats
+      const below = { ...dmAToB, authority: delegationHash(root) };
+      expect(shape([root], DM_A), label).toEqual({
+        ok: false,
+        fault: { kind: "manager-link-framework-caveats" },
+      });
+      expect(shape([below, root], DM_B), label).toEqual({
+        ok: false,
+        fault: { kind: "manager-link-framework-caveats" },
       });
     }
   });
@@ -633,6 +681,7 @@ describe('checkManagerChainShape (spec "Chains", ADRs 0033, 0039)', () => {
           }),
           args: "0x" as Hex,
         },
+        ...frameworkCaveats(CONFIG, A.address),
       ],
     };
     expect(shape([toQuest], DM_A)).toEqual({
@@ -765,6 +814,29 @@ describe("verifyManagerChain", () => {
       ok: true,
       owner: A.address,
       hashes: [dmBToC.hash, dmAToB.hash, linkA.hash],
+    });
+  });
+
+  it("refuses a manager link the wallet signed with QuestVoteEnforcer alone, live as it is: before ADR 0130 it bounds nothing an upgrade could change", async () => {
+    const { hash: _link, ...link } = linkA;
+    const alone = await signDelegation(
+      walletOf(A),
+      { ...link, caveats: [linkA.caveats[0]], signature: "0x" },
+      CHAIN,
+    );
+    const { hash: _delegation, ...delegation } = dmAToB;
+    const below = await signDelegation(
+      walletOf(KEY_A),
+      { ...delegation, authority: alone.hash, signature: "0x" },
+      CHAIN,
+    );
+    expect(await verify([alone], DM_A)).toEqual({
+      ok: false,
+      fault: { kind: "manager-link-framework-caveats" },
+    });
+    expect(await verify([below, alone], DM_B)).toEqual({
+      ok: false,
+      fault: { kind: "manager-link-framework-caveats" },
     });
   });
 

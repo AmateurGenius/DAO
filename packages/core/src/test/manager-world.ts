@@ -54,6 +54,7 @@ export const CONFIG: QuestVoteEnforcerConfig = {
   chainId: CHAIN,
   multivault: "0x2Ece8D4dEdcB9918A398528f3fa4688b1d2CAB91",
   enforcer: "0x5555555555555555555555555555555555555555",
+  daoId: null,
   collectionId: `0x${"c0".repeat(32)}`,
   bestOfId: `0x${"b0".repeat(32)}`,
   startsOnId: `0x${"51".repeat(32)}`,
@@ -117,7 +118,7 @@ export async function member(index: number): Promise<Member> {
     capPerQuest: parseEther("5"),
     manager,
   });
-  const link = await signManagerLink(walletOf(owner), unsigned, CHAIN);
+  const link = await signManagerLink(walletOf(owner), unsigned, CONFIG);
   const shape = await delegateLinkOf(CONFIG, owner.address, link);
   if (!shape.ok)
     throw new Error(`fixture manager link refused: ${shape.reason}`);

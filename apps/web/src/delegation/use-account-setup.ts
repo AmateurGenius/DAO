@@ -387,11 +387,7 @@ export function useAccountSetup() {
             await keepManagerLink(
               DELEGATION_CHAIN_ID,
               owner,
-              await signManagerLink(
-                walletClient,
-                unsigned,
-                DELEGATION_CHAIN_ID,
-              ),
+              await signManagerLink(walletClient, unsigned, ctx.config),
               keys,
             );
             return undefined;
