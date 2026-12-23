@@ -66,8 +66,10 @@ COPY packages/ui/package.json packages/ui/
 RUN bun install --production --frozen-lockfile
 COPY --from=build /app/apps/web/build apps/web/build
 
-# Server-side settings are runtime environment variables, set in Coolify and
-# never baked into the image. INTUITION_PIN_API_KEY is required to create
+# Server-side settings are runtime environment variables, set in Coolify. They
+# are never baked into the image, except WALLETCONNECT_PROJECT_ID: it is also a
+# build-time argument because the pre-rendered docs embed it (see build stage).
+# INTUITION_PIN_API_KEY is required to create
 # quests (atoms are pinned to IPFS through the Intuition pin API).
 # The Quest publisher (ADR 0027) is optional: QUEST_PUBLISHER_WALLET and
 # QUEST_PUBLISHER_OWS_TOKEN, with the OWS vault mounted as a volume at
