@@ -65,7 +65,7 @@ export interface BroadcastDeployment {
   /** The proxy's creation, which also ran `initialize`. */
   deployTx: Hex;
   deployBlock: bigint;
-  /** The short commit hash forge deployed from (ADR 0118). */
+  /** The short commit hash forge deployed from (ADR 0127). */
   commit: string;
 }
 

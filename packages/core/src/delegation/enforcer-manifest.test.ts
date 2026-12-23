@@ -194,7 +194,7 @@ describe("readBroadcast: the contracts the deploy script created, from forge's r
     ).toThrow(`ERC1967Proxy's transaction ${PROXY_TX} did not succeed`);
   });
 
-  it("refuses a record without the commit forge deployed from (ADR 0118)", () => {
+  it("refuses a record without the commit forge deployed from (ADR 0127)", () => {
     const { commit: _commit, ...withoutCommit } = BROADCAST;
     expect(() => readBroadcast(withoutCommit, CHAIN_ID)).toThrow(
       "The broadcast record names no commit: deploy from the repository",
