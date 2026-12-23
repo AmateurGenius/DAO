@@ -54,4 +54,5 @@ from the environment and checks what it can on chain before anything is sent.
 - `.env.example` lists `DAO_TERM_ID` and `SAFE_ADDRESS`.
 - The testnet rehearsal needs a `(DAO, of, intuition.box)` triple on 13579 first.
 - `packages/core/scripts/setup-mainnet.ts` and `packages/core/src/delegation/delegation.fork.test.ts`
-  deploy the enforcer from its artifact with the old constructor; they need the same three steps.
+  deployed the enforcer from its artifact with the old constructor. The first no longer deploys it
+  (ADR 0127), and the second is removed (finding F-3).
